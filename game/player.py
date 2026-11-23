@@ -11,7 +11,14 @@ class PlayerController:
     ):
         self.galaxy = galaxy
         self.selected_system_id: int | None = None
+        self.selected_system_ids: set[int] = set()
         self.hovered_system_id: int | None = None
+        self._selection_drag_start: tuple[int, int] | None = None
+        self._selection_drag_current: tuple[int, int] | None = None
+        self._selection_dragging = False
+        self._selection_drag_modifiers = 0
+        self._valid_target_cache_key: tuple[int, ...] | None = None
+        self._valid_target_cache: set[int] = set()
 
         self.send_percent = (
             config.DEFAULT_SEND_PERCENT
@@ -30,7 +37,12 @@ class PlayerController:
     ) -> None:
         self.galaxy = galaxy
         self.selected_system_id = None
+        self.selected_system_ids.clear()
         self.hovered_system_id = None
+        self._selection_drag_start = None
+        self._selection_drag_current = None
+        self._selection_dragging = False
+        self._invalidate_target_cache()
         self.send_percent = (
             config.DEFAULT_SEND_PERCENT
         )
@@ -99,11 +111,14 @@ class PlayerController:
                     return
                 if self._over_bottom_bar(event.pos):
                     return
-                if self.galaxy.player_succession_complete:
+                if self.galaxy.player_succession_complete or self.galaxy.autopilot:
                     return
-                if self.galaxy.autopilot:
-                    return
-                self._left_click(event.pos, camera)
+                self._selection_drag_start = event.pos
+                self._selection_drag_current = event.pos
+                self._selection_dragging = False
+                self._selection_drag_modifiers = (
+                    getattr(event, "mod", 0) | pygame.key.get_mods()
+                )
 
             elif event.button == 3:
                 if self._over_bottom_bar(event.pos):
@@ -121,10 +136,42 @@ class PlayerController:
                     screen_h - event.pos[1],
                     screen_h,
                 )
+            elif self._selection_drag_start is not None:
+                self._selection_drag_current = event.pos
+                dx = event.pos[0] - self._selection_drag_start[0]
+                dy = event.pos[1] - self._selection_drag_start[1]
+                if dx * dx + dy * dy >= 36:
+                    self._selection_dragging = True
 
         elif event.type == pygame.MOUSEBUTTONUP:
             if event.button == 1:
                 ui.bar_dragging = False
+                if self._selection_drag_start is not None:
+                    start = self._selection_drag_start
+                    was_dragging = self._selection_dragging
+                    modifiers = self._selection_drag_modifiers
+                    self._selection_drag_start = None
+                    self._selection_drag_current = None
+                    self._selection_dragging = False
+                    if was_dragging:
+                        self._select_area(start, event.pos, camera, modifiers)
+                    elif not self._over_bottom_bar(event.pos):
+                        self._left_click(event.pos, camera, modifiers)
+
+    def selection_box(self) -> pygame.Rect | None:
+        if not self._selection_dragging or self._selection_drag_start is None or self._selection_drag_current is None:
+            return None
+        start_x, start_y = self._selection_drag_start
+        end_x, end_y = self._selection_drag_current
+        rect = pygame.Rect(
+            min(start_x, end_x),
+            min(start_y, end_y),
+            abs(end_x - start_x),
+            abs(end_y - start_y),
+        )
+        if rect.width < 4 or rect.height < 4:
+            rect.inflate_ip(max(0, 4 - rect.width), max(0, 4 - rect.height))
+        return rect
 
     def _convert_screen_to_world(
         self,
@@ -140,26 +187,101 @@ class PlayerController:
         self,
         position: tuple[int, int],
         camera: dict,
+        modifiers: int = 0,
     ) -> None:
         world_pos = self._convert_screen_to_world(position, camera)
         system = self.galaxy.system_at(world_pos)
+        ctrl_held = bool(modifiers & pygame.KMOD_CTRL)
+        shift_held = bool(modifiers & pygame.KMOD_SHIFT)
 
         if system is None:
-            self.selected_system_id = None
+            if not ctrl_held and not shift_held:
+                self._clear_selection()
             return
 
         if self.command_mode:
             self.command_mode = False
 
-        if system.owner_id == config.PLAYER_ID:
+        if system.owner_id != config.PLAYER_ID:
+            self._set_message("You can only select your own systems.")
+            return
+
+        if ctrl_held:
+            if system.id in self.selected_system_ids:
+                self.selected_system_ids.remove(system.id)
+                if self.selected_system_id == system.id:
+                    self.selected_system_id = max(self.selected_system_ids) if self.selected_system_ids else None
+            else:
+                self.selected_system_ids.add(system.id)
+                self.selected_system_id = system.id
+        elif shift_held:
+            self.selected_system_ids.add(system.id)
             self.selected_system_id = system.id
-            self._set_message(
-                f"Selected {system.name}"
-            )
         else:
-            self._set_message(
-                "You can only select your own systems."
+            self.selected_system_ids = {system.id}
+            self.selected_system_id = system.id
+
+        self._invalidate_target_cache()
+        count = len(self.selected_system_ids)
+        if count > 1:
+            self._set_message(f"Selected {count} systems")
+        elif count == 1:
+            self._set_message(f"Selected {system.name}")
+        else:
+            self._set_message("System deselected")
+
+    def _select_area(
+        self,
+        start: tuple[int, int],
+        end: tuple[int, int],
+        camera: dict,
+        modifiers: int,
+    ) -> None:
+        start_x, start_y = start
+        end_x, end_y = end
+        rect = pygame.Rect(
+            min(start_x, end_x),
+            min(start_y, end_y),
+            abs(end_x - start_x),
+            abs(end_y - start_y),
+        )
+        if rect.width < 4 or rect.height < 4:
+            rect.inflate_ip(max(0, 4 - rect.width), max(0, 4 - rect.height))
+        rect.bottom = min(rect.bottom, self._screen_height() - ui.bottom_bar_height)
+        if rect.width <= 0 or rect.height <= 0:
+            return
+
+        selected = {
+            system.id
+            for system in self.galaxy.systems
+            if system.owner_id == config.PLAYER_ID
+            and rect.collidepoint(
+                int(system.pos.x * camera["zoom"] + camera["offset_x"]),
+                int(system.pos.y * camera["zoom"] + camera["offset_y"]),
             )
+        }
+        ctrl_held = bool(modifiers & pygame.KMOD_CTRL)
+        shift_held = bool(modifiers & pygame.KMOD_SHIFT)
+
+        if ctrl_held:
+            self.selected_system_ids.symmetric_difference_update(selected)
+        elif shift_held:
+            self.selected_system_ids.update(selected)
+        else:
+            self.selected_system_ids = selected
+
+        self.selected_system_id = max(self.selected_system_ids) if self.selected_system_ids else None
+        self._invalidate_target_cache()
+        self._set_message(f"Selected {len(self.selected_system_ids)} systems")
+
+    def _clear_selection(self) -> None:
+        self.selected_system_id = None
+        self.selected_system_ids.clear()
+        self._invalidate_target_cache()
+
+    def _invalidate_target_cache(self) -> None:
+        self._valid_target_cache_key = None
+        self._valid_target_cache.clear()
 
     def toggle_command_mode(self) -> None:
         if self.galaxy.player_succession_complete:
@@ -170,7 +292,7 @@ class PlayerController:
             return
         self.command_mode = not self.command_mode
         self.nuke_targeting = False
-        self.selected_system_id = None
+        self._clear_selection()
         if self.command_mode:
             self._set_message("Command ship selected. Right-click a friendly system to relocate.")
         elif self.galaxy.autopilot:
@@ -235,81 +357,58 @@ class PlayerController:
             self._fire_nuke(target)
             return
 
-        if self.selected_system_id is None:
-            self._set_message(
-                "Select one of your systems first."
-            )
+        if not self.selected_system_ids and self.selected_system_id is not None:
+            self.selected_system_ids.add(self.selected_system_id)
+        self._validate_selection()
+        if not self.selected_system_ids:
+            self._set_message("Select one or more of your systems first.")
             return
 
         world_pos = self._convert_screen_to_world(position, camera)
         target = self.galaxy.system_at(world_pos)
-
         if target is None:
             return
 
-        source = self.galaxy.get_system(
-            self.selected_system_id
-        )
+        launched_count = 0
+        launched_ships = 0
+        route_hops = 0
+        unavailable = 0
+        for source_id in sorted(self.selected_system_ids):
+            if target.id == source_id:
+                continue
+            source = self.galaxy.get_system(source_id)
+            if source.owner_id != config.PLAYER_ID:
+                unavailable += 1
+                continue
+            route = self.galaxy.shortest_path(source.id, target.id)
+            if route is None or len(route) < 2:
+                unavailable += 1
+                continue
 
-        if source.owner_id != config.PLAYER_ID:
-            self.selected_system_id = None
-            self._set_message(
-                "That system is no longer yours."
-            )
+            if self.use_percent:
+                amount = int(source.ships * max(0, min(100, self.send_percent)) / 100)
+                launched = self.galaxy._launch_exact(source.id, target.id, amount, route) if amount > 0 else False
+            else:
+                amount = max(0, int(self.send_count))
+                launched = self.galaxy._launch_exact(source.id, target.id, amount, route) if amount > 0 else False
+
+            if launched:
+                launched_count += 1
+                launched_ships += amount
+                route_hops = max(route_hops, len(route) - 1)
+            else:
+                unavailable += 1
+
+        if launched_count == 0:
+            self._set_message("No fleets could be launched from the selected systems.")
             return
 
-        if target.id == source.id:
-            return
-
-        route = self.galaxy.shortest_path(
-            source.id,
-            target.id,
-        )
-
-        if route is None:
-            self._set_message(
-                "No route exists to that system."
-            )
-            return
-
-        if self.use_percent:
-            launched = self.galaxy.launch_fleet(
-                source.id,
-                target.id,
-                self.send_percent,
-            )
-            order_desc = f"{self.send_percent}%"
-        else:
-            launched = self.galaxy._launch_exact(
-                source.id,
-                target.id,
-                self.send_count,
-                route,
-            )
-            order_desc = (
-                f"{self.send_count} ship"
-                if self.send_count == 1
-                else f"{self.send_count} ships"
-            )
-
-        if not launched:
-            self._set_message(
-                "Unable to launch that fleet."
-            )
-            return
-
-        action = (
-            "Reinforcing"
-            if target.owner_id == config.PLAYER_ID
-            else "Fleet sent to"
-        )
-
-        hops = len(route) - 1
-
+        action = "Reinforcing" if target.owner_id == config.PLAYER_ID else "Fleet sent to"
+        source_desc = f"{launched_count} system" if launched_count == 1 else f"{launched_count} systems"
+        order_desc = f"{self.send_percent}%" if self.use_percent else f"{self.send_count} ships"
+        suffix = f", {unavailable} unavailable" if unavailable else ""
         self._set_message(
-            f"{action} {target.name} "
-            f"({order_desc}, {hops} hyperlane"
-            f"{'' if hops == 1 else 's'})"
+            f"{action} {target.name} from {source_desc} ({order_desc}, {launched_ships} ships, up to {route_hops} hyperlanes{suffix})"
         )
 
     def toggle_nuke_mode(self) -> None:
@@ -352,15 +451,24 @@ class PlayerController:
             self.nuke_targeting = False
 
     def _validate_selection(self) -> None:
-        if self.selected_system_id is None:
-            return
-
-        system = self.galaxy.get_system(
-            self.selected_system_id
+        if not self.selected_system_ids and self.selected_system_id is not None:
+            self.selected_system_ids.add(self.selected_system_id)
+        invalid_selection = any(
+            system_id < 0
+            or system_id >= len(self.galaxy.systems)
+            or self.galaxy.systems[system_id].owner_id != config.PLAYER_ID
+            for system_id in self.selected_system_ids
         )
-
-        if system.owner_id != config.PLAYER_ID:
-            self.selected_system_id = None
+        if invalid_selection:
+            self.selected_system_ids = {
+                system_id
+                for system_id in self.selected_system_ids
+                if 0 <= system_id < len(self.galaxy.systems)
+                and self.galaxy.systems[system_id].owner_id == config.PLAYER_ID
+            }
+            if self.selected_system_id not in self.selected_system_ids:
+                self.selected_system_id = max(self.selected_system_ids) if self.selected_system_ids else None
+            self._invalidate_target_cache()
 
     def _set_message(
         self,
@@ -377,14 +485,35 @@ class PlayerController:
             if ship is None or ship.system_id is None:
                 return set()
             return self.galaxy.command.reachable_destinations(config.PLAYER_ID)
-        if self.selected_system_id is None:
-            return set()
         if self.galaxy.autopilot:
             return set()
 
-        return self.galaxy.reachable_system_ids(
-            self.selected_system_id
-        )
+        if not self.selected_system_ids and self.selected_system_id is None:
+            return set()
+        if self._valid_target_cache_key is None:
+            selected = tuple(sorted(self.selected_system_ids or {self.selected_system_id}))
+            selected_set = set(selected)
+            visited: set[int] = set()
+            targets: set[int] = set()
+            for system_id in selected:
+                if system_id in visited:
+                    continue
+                component: set[int] = set()
+                stack = [system_id]
+                while stack:
+                    current = stack.pop()
+                    if current in visited:
+                        continue
+                    visited.add(current)
+                    component.add(current)
+                    stack.extend(self.galaxy.neighbors.get(current, set()) - visited)
+                if len(component.intersection(selected_set)) > 1:
+                    targets.update(component)
+                else:
+                    targets.update(component - selected_set)
+            self._valid_target_cache_key = selected
+            self._valid_target_cache = targets
+        return self._valid_target_cache
 
     def toggle_gathering_point(
         self,

@@ -240,6 +240,7 @@ def save_game(
 
     player_state = {
         "selected_system_id": player.selected_system_id,
+        "selected_system_ids": sorted(player.selected_system_ids),
         "hovered_system_id": player.hovered_system_id,
         "send_percent": player.send_percent,
         "send_count": player.send_count,
@@ -544,6 +545,12 @@ def restore_ai(ai, state: dict) -> None:
 
 def restore_player(player, state: dict) -> None:
     player.selected_system_id = state["selected_system_id"]
+    selected_ids = state.get("selected_system_ids")
+    if selected_ids is None:
+        player.selected_system_ids = {player.selected_system_id} if player.selected_system_id is not None else set()
+    else:
+        player.selected_system_ids = set(selected_ids)
+    player._invalidate_target_cache()
     player.hovered_system_id = state["hovered_system_id"]
     player.send_percent = int(state["send_percent"])
     player.send_count = int(state["send_count"])

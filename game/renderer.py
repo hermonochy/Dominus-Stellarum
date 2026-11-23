@@ -109,6 +109,7 @@ class Renderer:
         self._draw_escort_ranges(galaxy, shake_camera)
         self._draw_fleets(galaxy, shake_camera)
         self._draw_systems(galaxy, player, shake_camera, valid_targets)
+        self._draw_selection_box(player)
         self._draw_command_ships(galaxy, player, shake_camera)
         self._draw_combat_shots(galaxy, shake_camera)
         self._draw_combat_impacts(galaxy, shake_camera)
@@ -386,13 +387,15 @@ class Renderer:
             pygame.draw.circle(self.screen, after_color, center, afterglow_radius, max(1, int(2 * scale * afterglow)))
 
     def _draw_hyperlanes(self, galaxy, player, camera, valid_targets):
-        selected = player.selected_system_id
+        selected = player.selected_system_ids
+        if not selected and player.selected_system_id is not None:
+            selected = {player.selected_system_id}
         zoom = camera['zoom']
         offset_x = camera['offset_x']
         offset_y = camera['offset_y']
         sw = self.screen.get_width()
         sh = self.screen.get_height()
-        line_width = max(1, int((4 if selected is not None else 3) * zoom))
+        line_width = max(1, int((4 if selected else 3) * zoom))
 
         for first_id, second_id in galaxy.edges:
             first = galaxy.systems[first_id]
@@ -407,9 +410,9 @@ class Renderer:
             if max(first_y, second_y) < -20 or min(first_y, second_y) > sh + 20:
                 continue
 
-            highlighted = selected is not None and (
-                (first_id == selected and second_id in valid_targets) or
-                (second_id == selected and first_id in valid_targets)
+            highlighted = (
+                (first_id in selected and second_id in valid_targets) or
+                (second_id in selected and first_id in valid_targets)
             )
             color = config.LANE_HIGHLIGHT if highlighted else config.LANE_COLOR
             if highlighted:
@@ -825,6 +828,15 @@ class Renderer:
             self._ship_label_cache[key] = surface
         return surface
 
+    def _draw_selection_box(self, player):
+        rect = player.selection_box()
+        if rect is None:
+            return
+        pygame.draw.rect(self.screen, config.SELECTION_COLOR, rect, 2)
+        inner = rect.inflate(-4, -4)
+        if inner.width > 0 and inner.height > 0:
+            pygame.draw.rect(self.screen, config.LANE_HIGHLIGHT, inner, 1)
+
     def _draw_systems(self, galaxy, player, camera, valid_targets):
         pulse_phase = pygame.time.get_ticks() / 500.0
         zoom = camera['zoom']
@@ -842,6 +854,9 @@ class Renderer:
         cull_bottom = sh + 60.0
 
         hovered_id = player.hovered_system_id
+        selected_ids = player.selected_system_ids
+        if not selected_ids and player.selected_system_id is not None:
+            selected_ids = {player.selected_system_id}
         selected_id = player.selected_system_id
         gathering_points = galaxy.gathering_points
         empires_colors = [empire.color for empire in galaxy.empires]
@@ -872,9 +887,9 @@ class Renderer:
                 pygame.draw.circle(self.screen, (190, 200, 220), (sx, sy), int(radius + 6 * zoom), 2)
             if player.command_mode and system.id in valid_targets:
                 pygame.draw.circle(self.screen, config.COMMAND_SHIP_COLOR, (sx, sy), int(radius + 15 * zoom), 2)
-            if system.id == selected_id:
+            if system.id in selected_ids:
                 selection_size = radius + 12 * zoom + int(math.sin(pulse_phase * 1.5) * 2 * zoom)
-                pygame.draw.circle(self.screen, config.SELECTION_COLOR, (sx, sy), int(selection_size), 3)
+                pygame.draw.circle(self.screen, config.SELECTION_COLOR, (sx, sy), int(selection_size), 3 if system.id == selected_id else 2)
             if system.id in gathering_points:
                 gr = radius + 16 * zoom + int(math.sin(pulse_phase * 2.0 + system.id) * 3 * zoom)
                 c = config.GATHERING_POINT_COLOR

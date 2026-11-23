@@ -1071,9 +1071,8 @@ class Galaxy:
                         continue
                     if system.pos.distance_to(spark.pos) > config.REVOLT_SECTOR_RADIUS:
                         continue
-                    if system.ships > config.REVOLT_SPREAD_SHIP_LIMIT:
-                        continue
-                    if self.rng.random() >= config.REVOLT_SPREAD_CHANCE:
+                    ship_factor = config.REBELLION_SHIP_SCALE / (config.REBELLION_SHIP_SCALE + max(0.0, system.ships))
+                    if self.rng.random() >= config.REVOLT_SPREAD_CHANCE * ship_factor * ship_factor:
                         continue
                     committed.add(nid)
                     defectors[nid] = system

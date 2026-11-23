@@ -255,7 +255,7 @@ class GameApp:
             return
         self.galaxy.autopilot = not self.galaxy.autopilot
         if self.galaxy.autopilot:
-            self.player.selected_system_id = None
+            self.player._clear_selection()
             self.player.nuke_targeting = False
             self.player._set_message("Fleet orders delegated to AI. You still control your command ship with L.")
         else:
@@ -333,7 +333,7 @@ class GameApp:
                     self.camera['offset_x'] = self.pan_start_offset[0] + screen_delta[0]
                     self.camera['offset_y'] = self.pan_start_offset[1] + screen_delta[1]
 
-            if self._game_running():
+            if self._game_running() or self.player._selection_drag_start is not None or ui.bar_dragging:
                 self.player.handle_event(event, self.camera)
 
     def _save_dialog_layout(self):
