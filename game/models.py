@@ -45,6 +45,8 @@ class Fleet:
     position: pygame.Vector2 = None
     siege_target_id: Optional[int] = None
     is_missile: bool = False
+    aggressive_order: bool = False
+    blocked_since: Optional[float] = None
 
     def __post_init__(self):
         if self.position is None:
@@ -60,6 +62,8 @@ class CommandShip:
     route_index: int = 1
     segment_progress: float = 0.0
     destination_id: Optional[int] = None
+    aggressive_order: bool = False
+    blocked_since: Optional[float] = None
 
 
 @dataclass

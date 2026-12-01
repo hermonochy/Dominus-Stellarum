@@ -11,6 +11,7 @@ class CommandDirector:
         self.galaxy = galaxy
         self.ships: dict[int, CommandShip] = {}
         self.ai_relocation_cooldowns: dict[int, float] = {}
+        self._last_attacker = None
 
     def initialize(self) -> None:
         self.ships.clear()
@@ -88,13 +89,13 @@ class CommandDirector:
             system = self.galaxy.systems[system_id]
             inbound = sum(
                 fleet.ships for fleet in self.galaxy.fleets
-                if not fleet.is_missile and fleet.owner_id != empire_id
+                if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id)
                 and fleet.target_id == system_id
             )
             hostile = sum(
                 self.galaxy.systems[nid].ships
                 for nid in self.galaxy.neighbors.get(system_id, ())
-                if self.galaxy.systems[nid].owner_id not in (None, empire_id)
+                if self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id)
             )
             return (
                 depths[system_id] * config.COMMAND_AI_DEPTH_WEIGHT
@@ -123,7 +124,7 @@ class CommandDirector:
         )
         return True
 
-    def move(self, empire_id: int, target_id: int) -> bool:
+    def move(self, empire_id: int, target_id: int, explicit: bool = False) -> bool:
         if not self.can_order(empire_id) or target_id < 0 or target_id >= len(self.galaxy.systems):
             return False
         if self.galaxy.systems[target_id].owner_id != empire_id:
@@ -131,9 +132,13 @@ class CommandDirector:
         ship = self.ships[empire_id]
         if ship.system_id is None or ship.system_id == target_id:
             return False
-        route = self.galaxy.shortest_path(ship.system_id, target_id)
+        route = self.galaxy.shortest_path(ship.system_id, target_id) if explicit else self.galaxy.diplomatic_route(ship.system_id, target_id, empire_id)
         if route is None or len(route) < 2:
             return False
+        if explicit:
+            self.galaxy.diplomacy.order_aggression(empire_id, route)
+        ship.aggressive_order = explicit
+        ship.blocked_since = None
         ship.system_id = None
         ship.route = route
         ship.route_index = 1
@@ -141,11 +146,12 @@ class CommandDirector:
         ship.destination_id = target_id
         return True
 
-    def lose(self, empire_id: int, reason: str) -> None:
+    def lose(self, empire_id: int, reason: str, attacker=None) -> None:
         ship = self.ships.pop(empire_id, None)
         if ship is None:
             return
         empire = self.galaxy.empires[empire_id]
+        self.galaxy.diplomacy.military_loss(attacker, empire_id, empire.escorts)
         empire.escorts = 0.0
         empire.command_lockout = config.COMMAND_DISRUPTION_DURATION
         empire.command_losses += 1
@@ -155,35 +161,53 @@ class CommandDirector:
                 f"Command ship {reason}! No new orders for {int(config.COMMAND_DISRUPTION_DURATION)} seconds."
             )
 
-    def on_nuclear_blast(self, position: pygame.Vector2, radius: float) -> None:
+    def on_nuclear_blast(self, position: pygame.Vector2, radius: float, attacker: int) -> None:
         for empire_id, ship in list(self.ships.items()):
             if ship.position.distance_to(position) <= radius:
-                self.lose(empire_id, "destroyed by a nuclear strike")
+                self.galaxy.diplomacy.aggression(attacker, empire_id)
+                self.lose(empire_id, "destroyed by a nuclear strike", attacker)
 
     def _escort_engagement(self, empire, position: pygame.Vector2, dt: float) -> float:
         escorts = empire.escorts
         escort_r = escort_range(escorts)
         incoming = 0.0
+        by_attacker = {}
         for system in self.galaxy._nearby_systems(position, config.COMMAND_SHIP_SCAN_RADIUS):
-            if system.owner_id in (None, empire.id) or system.ships <= config.COMBAT_MIN_SHIPS:
+            if not self.galaxy.diplomacy.hostile(empire.id, system.owner_id) or system.ships <= config.COMBAT_MIN_SHIPS:
                 continue
             distance = position.distance_to(system.pos)
             if distance <= gun_range(system):
-                incoming += system.ships * config.COMMAND_SHIP_DAMAGE_PER_SHIP * dt
+                hit = system.ships * config.COMMAND_SHIP_DAMAGE_PER_SHIP * dt
+                incoming += hit
+                by_attacker[system.owner_id] = by_attacker.get(system.owner_id, 0.0) + hit
                 if escorts >= 1.0 and distance <= escort_r:
+                    before = system.ships
                     system.ships = max(0.0, system.ships - escorts * config.ESCORT_DPS_PER_SHIP * dt)
+                    if system.ships < config.COMBAT_MIN_SHIPS:
+                        system.ships = 0.0
+                    self.galaxy.diplomacy.military_loss(empire.id, system.owner_id, before - system.ships)
         for fleet in self.galaxy.fleets:
-            if fleet.owner_id == empire.id or fleet.is_missile or fleet.ships <= config.COMBAT_MIN_SHIPS:
+            if not self.galaxy.diplomacy.hostile(empire.id, fleet.owner_id) or fleet.is_missile or fleet.ships <= config.COMBAT_MIN_SHIPS:
                 continue
             distance = position.distance_to(fleet.position)
             if distance <= gun_range(fleet):
-                incoming += fleet.ships * config.COMMAND_SHIP_DAMAGE_PER_SHIP * dt
+                hit = fleet.ships * config.COMMAND_SHIP_DAMAGE_PER_SHIP * dt
+                incoming += hit
+                by_attacker[fleet.owner_id] = by_attacker.get(fleet.owner_id, 0.0) + hit
                 if escorts >= 1.0 and distance <= escort_r:
+                    before = fleet.ships
                     fleet.ships = max(0.0, fleet.ships - escorts * config.ESCORT_DPS_PER_SHIP * dt)
+                    if fleet.ships < config.COMBAT_MIN_SHIPS:
+                        fleet.ships = 0.0
+                    self.galaxy.diplomacy.military_loss(empire.id, fleet.owner_id, before - fleet.ships)
+        self._last_attacker = max(by_attacker, key=by_attacker.get) if by_attacker else None
         if escorts < 1.0:
             return incoming
         hit_chance = config.ESCORT_HIT_BASE / (config.ESCORT_HIT_BASE + escorts)
         empire.escorts = max(0.0, escorts - incoming * (1.0 - hit_chance) * config.ESCORT_LOSS_FACTOR)
+        if incoming > 0:
+            for attacker, hit in by_attacker.items():
+                self.galaxy.diplomacy.military_loss(attacker, empire.id, (escorts - empire.escorts) * hit / incoming)
         return incoming * hit_chance
 
     def _advance(self, ship: CommandShip, dt: float) -> None:
@@ -191,7 +215,7 @@ class CommandDirector:
             system = self.galaxy.systems[ship.system_id]
             ship.position = system.pos.copy()
             if system.owner_id != ship.owner_id:
-                self.lose(ship.owner_id, "lost when its capital was captured")
+                self.lose(ship.owner_id, "lost when its capital was captured", system.owner_id)
                 return
             ship.hull = min(config.COMMAND_SHIP_HULL, ship.hull + config.COMMAND_SHIP_REPAIR_RATE * dt)
             empire = self.galaxy.empires[ship.owner_id]
@@ -203,6 +227,44 @@ class CommandDirector:
         while remaining > 0 and ship.system_id is None:
             source = self.galaxy.systems[ship.route[ship.route_index - 1]]
             target = self.galaxy.systems[ship.route[ship.route_index]]
+            if target.owner_id not in (None, ship.owner_id) and not self.galaxy.diplomacy.hostile(ship.owner_id, target.owner_id):
+                if ship.aggressive_order:
+                    self.galaxy.diplomacy.aggression(ship.owner_id, target.owner_id)
+                    ship.blocked_since = None
+                else:
+                    retreat = self.galaxy.retreat_route(source.id, ship.destination_id, ship.owner_id)
+                    source_allowed = source.owner_id in (None, ship.owner_id) or self.galaxy.diplomacy.hostile(ship.owner_id, source.owner_id)
+                    if retreat and self.galaxy.systems[retreat[-1]].owner_id == ship.owner_id and (ship.segment_progress == 0.0 or source_allowed):
+                        ship.blocked_since = None
+                        ship.destination_id = retreat[-1]
+                        if ship.segment_progress > 0.0:
+                            ship.route = (target.id,) + retreat
+                            ship.route_index = 1
+                            ship.segment_progress = max(0.0, 1.0 - ship.segment_progress)
+                            source, target = target, source
+                        elif len(retreat) == 1:
+                            ship.system_id = source.id
+                            ship.position = source.pos.copy()
+                            ship.destination_id = None
+                            ship.route = ()
+                            ship.route_index = 1
+                            ship.segment_progress = 0.0
+                            return
+                        else:
+                            ship.route = retreat
+                            ship.route_index = 1
+                            ship.segment_progress = 0.0
+                            target = self.galaxy.systems[retreat[1]]
+                    else:
+                        if ship.blocked_since is None:
+                            ship.blocked_since = self.galaxy.sim_time
+                        if not self.galaxy.alliances.allied(ship.owner_id, target.owner_id) and self.galaxy.sim_time - ship.blocked_since >= config.DIPLOMACY_AI_STALEMATE_DELAY >= 0:
+                            self.galaxy.diplomacy.aggression(ship.owner_id, target.owner_id)
+                            ship.blocked_since = None
+                        else:
+                            return
+            else:
+                ship.blocked_since = None
             length = max(0.001, source.pos.distance_to(target.pos))
             distance_left = (1.0 - ship.segment_progress) * length
             distance = min(remaining, distance_left)
@@ -222,7 +284,7 @@ class CommandDirector:
                 break
             if ship.route_index == len(ship.route) - 1:
                 if target.owner_id != ship.owner_id:
-                    self.lose(ship.owner_id, "lost when its destination was overrun")
+                    self.lose(ship.owner_id, "lost when its destination was overrun", target.owner_id)
                     return
                 ship.system_id = target.id
                 ship.destination_id = None
@@ -242,7 +304,7 @@ class CommandDirector:
             return
         ship.hull -= damage
         if ship.hull <= 0.0:
-            self.lose(ship.owner_id, "shot down while in transit")
+            self.lose(ship.owner_id, "shot down while in transit", self._last_attacker)
 
     def update(self, dt: float) -> None:
         for empire_id in list(self.ai_relocation_cooldowns):
@@ -275,12 +337,12 @@ class CommandDirector:
         if destination is None or destination == current.id:
             return
         hostile_neighbors = any(
-            self.galaxy.systems[nid].owner_id not in (None, empire_id)
+            self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id)
             for nid in self.galaxy.neighbors.get(current.id, ())
         )
         incoming = sum(
             fleet.ships for fleet in self.galaxy.fleets
-            if not fleet.is_missile and fleet.owner_id != empire_id and fleet.target_id == current.id
+            if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id) and fleet.target_id == current.id
         )
         depths = self._depths(empire_id)
         safer = depths.get(destination, 0) > depths.get(current.id, 0)

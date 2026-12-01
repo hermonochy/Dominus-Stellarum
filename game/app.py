@@ -66,6 +66,10 @@ class GameApp:
         self._save_dialog_overlay_size = None
         self._save_dialog_fonts = {}
 
+        self.alliance_notice = ""
+        self.alliance_notice_timer = 0.0
+        self.alliance_request_rects = {}
+        self.alliance_font = None
         self.panning = False
         self.pan_start_screen = (0, 0)
         self.pan_start_offset = (0.0, 0.0)
@@ -105,11 +109,72 @@ class GameApp:
 
             self.renderer.screen = self.screen
             self.renderer.draw(self.galaxy, self.player, self.paused, self.speed, self.camera, dt)
+            self._draw_alliance_notifications(dt)
             if self.save_dialog_visible:
                 self._draw_save_dialog()
             pygame.display.flip()
 
         pygame.quit()
+
+    def _draw_alliance_notifications(self, dt):
+        self.alliance_request_rects = {}
+        if self.renderer.popup.visible or self.save_dialog_visible:
+            return
+        director = self.galaxy.alliances
+        if self.alliance_font is None:
+            self.alliance_font = pygame.font.Font(None, 23)
+        font = self.alliance_font
+        self.alliance_notice_timer = max(0.0, self.alliance_notice_timer - dt)
+        if self.alliance_notice_timer <= 0 and director.notices:
+            self.alliance_notice = director.notices.pop(0)
+            self.alliance_notice_timer = 9.0 if self.alliance_notice.startswith("Alliance refused:") else 5.0
+        y = config.TOP_BAR_HEIGHT + 8
+        width = min(740, self.screen.get_width() - 24)
+        left = (self.screen.get_width() - width) // 2
+        if self.alliance_notice_timer > 0:
+            lines = self.renderer.popup._get_wrapped(self.alliance_notice, 23, width - 20)
+            height = 12 + len(lines) * font.get_height()
+            rect = pygame.Rect(left, y, width, height)
+            pygame.draw.rect(self.screen, config.PANEL, rect, border_radius=5)
+            refused = self.alliance_notice.startswith("Alliance refused:")
+            notice_color = (255, 135, 135) if refused else config.SELECTION_COLOR
+            pygame.draw.rect(self.screen, notice_color if refused else config.LANE_HIGHLIGHT, rect, 2 if refused else 1, border_radius=5)
+            for index, line in enumerate(lines):
+                label = font.render(line, True, notice_color)
+                self.screen.blit(label, label.get_rect(midtop=(rect.centerx, y + 6 + index * font.get_height())))
+            y += height + 6
+        request = director.incoming()
+        if request is None:
+            return
+        a, b, enemy = request
+        lines = self.renderer.popup._get_wrapped(f"{director.name(a)} requests an alliance against {director.name(enemy)}.", 23, width - 20)
+        text_height = len(lines) * font.get_height()
+        rect = pygame.Rect(left, y, width, text_height + 58)
+        pygame.draw.rect(self.screen, config.PANEL, rect, border_radius=5)
+        pygame.draw.rect(self.screen, config.SELECTION_COLOR, rect, 2, border_radius=5)
+        for index, line in enumerate(lines):
+            label = font.render(line, True, config.TEXT)
+            self.screen.blit(label, label.get_rect(midtop=(rect.centerx, y + 9 + index * font.get_height())))
+        for action, text, offset in (("accept", "Accept", -110), ("decline", "Decline", 5)):
+            button = pygame.Rect(rect.centerx + offset, y + text_height + 17, 105, 30)
+            pygame.draw.rect(self.screen, config.PANEL_LIGHT, button, border_radius=4)
+            pygame.draw.rect(self.screen, config.LANE_HIGHLIGHT, button, 1, border_radius=4)
+            label = font.render(text, True, config.TEXT)
+            self.screen.blit(label, label.get_rect(center=button.center))
+            self.alliance_request_rects[action] = (button, request)
+        self.alliance_request_rects["panel"] = (rect, request)
+
+    def _handle_alliance_event(self, event):
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return False
+        director = self.galaxy.alliances
+        for action, (rect, request) in self.alliance_request_rects.items():
+            if rect.collidepoint(event.pos):
+                if action != "panel" and request == director.incoming():
+                    director.respond(request[1], request[0], action == "accept")
+                    self.alliance_request_rects = {}
+                return True
+        return False
 
     def _drain_pending_messages(self) -> None:
         if not self.galaxy.pending_messages:
@@ -285,6 +350,9 @@ class GameApp:
 
             if self.renderer.popup.visible:
                 self.renderer.popup.handle_event(event)
+                continue
+
+            if self._handle_alliance_event(event):
                 continue
 
             if event.type == pygame.VIDEORESIZE and not self.fullscreen:
@@ -600,6 +668,9 @@ class GameApp:
         else:
             self.player.set_galaxy(self.galaxy)
         self.ai = AIController(self.galaxy)
+        self.alliance_notice = ""
+        self.alliance_notice_timer = 0.0
+        self.alliance_request_rects = {}
         self.paused = False
         self.speed_index = config.DEFAULT_SPEED_INDEX
         self.camera['zoom'] = 1.0

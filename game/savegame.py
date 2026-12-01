@@ -175,6 +175,8 @@ def save_game(
 
     galaxy_state = {
         "empire_count": galaxy.empire_count,
+        "diplomacy": galaxy.diplomacy.snapshot(),
+        "alliances": galaxy.alliances.snapshot(),
         "active_empire_indices": list(galaxy._active_empire_indices),
         "player_id": config.PLAYER_ID,
         "next_fleet_id": galaxy.next_fleet_id,
@@ -234,6 +236,7 @@ def save_game(
         "nuclear_lockouts": ai.nuclear_lockouts,
         "dominance_detected": ai.dominance_detected,
         "spite_detectors": ai.spite_detectors,
+        "stalled_since": ai.stalled_since,
         "rng_state": ai.rng.getstate(),
     }
     _section(lines, "ai", ai_state)
@@ -296,6 +299,8 @@ def save_game(
             "position": _vector(fleet.position),
             "siege_target_id": fleet.siege_target_id,
             "is_missile": fleet.is_missile,
+            "aggressive_order": fleet.aggressive_order,
+            "blocked_since": fleet.blocked_since,
         })
 
     for empire_id, ship in sorted(galaxy.command.ships.items()):
@@ -308,6 +313,8 @@ def save_game(
             "route_index": ship.route_index,
             "segment_progress": ship.segment_progress,
             "destination_id": ship.destination_id,
+            "aggressive_order": ship.aggressive_order,
+            "blocked_since": ship.blocked_since,
         })
 
     for index, explosion in enumerate(galaxy.explosions):
@@ -450,6 +457,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             position=pygame.Vector2(entry["position"]),
             siege_target_id=entry["siege_target_id"],
             is_missile=bool(entry["is_missile"]),
+            aggressive_order=bool(entry.get("aggressive_order", False)),
+            blocked_since=entry.get("blocked_since"),
         )
         for _, entry in sorted(snapshot["fleets"], key=lambda item: item[0])
     ]
@@ -463,6 +472,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             route_index=int(entry["route_index"]),
             segment_progress=float(entry["segment_progress"]),
             destination_id=entry["destination_id"],
+            aggressive_order=bool(entry.get("aggressive_order", False)),
+            blocked_since=entry.get("blocked_since"),
         )
         for owner_id, entry in snapshot["command_ships"]
     }
@@ -524,7 +535,9 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     galaxy._ship_count_cache = None
     galaxy.spatial_grid = {}
     galaxy._build_spatial_grid()
+    galaxy.diplomacy.restore(state.get("diplomacy"), active_empire_indices)
     config.PLAYER_ID = player_id
+    galaxy.alliances.restore(state.get("alliances"))
     return galaxy
 
 
@@ -540,6 +553,7 @@ def restore_ai(ai, state: dict) -> None:
     ai.nuclear_lockouts = dict(state["nuclear_lockouts"])
     ai.dominance_detected = dict(state["dominance_detected"])
     ai.spite_detectors = dict(state["spite_detectors"])
+    ai.stalled_since = dict(state.get("stalled_since", {}))
     ai.rng.setstate(state["rng_state"])
 
 

@@ -363,3 +363,56 @@ EMPIRE_LORE = {
     "Ember Coalition": "Volcanic-world laborers written off by the Concord as an economic loss — and lucky for it, for while their masters burned, the forgotten inherited the neighborhood. The Coalition raises leaders only to overthrow them, and its soldiers fight gloriously by the battalion. You cannot decapitate what has no permanent head.",
     "Sons of Purity": "Human purists who sealed themselves inside their fortress-district before the starburners fell, and emerged believing the fire had cleansed the galaxy for the faithful. The rimborn Terrans fled the burning with the law; the Sons hid from it in the light. Distant kin to the player — and their most devoted enemy. Fanatical, patient, never yielding consecrated ground.",
 }
+
+DIPLOMACY_INITIAL_MATRIX = (
+    (100, -35, 25, 0, -20, -35, 35, 0, -15, -65),
+    (-35, 100, -30, -20, -25, -40, -25, 0, -35, -45),
+    (25, -30, 100, -15, -30, -40, 35, 15, -10, -45),
+    (0, -20, -15, 100, -15, -25, 0, -15, -20, -50),
+    (-20, -25, -30, -15, 100, -30, -15, 0, -25, -45),
+    (-35, -40, -40, -25, -30, 100, -35, -25, -35, -50),
+    (35, -25, 35, 0, -15, -35, 100, 25, -10, -45),
+    (0, 0, 15, -15, 0, -25, 25, 100, -15, -35),
+    (-15, -35, -10, -20, -25, -35, -10, -15, 100, -40),
+    (-65, -45, -45, -50, -45, -50, -45, -35, -40, 100),
+)
+DIPLOMACY_DEFAULT_RELATION = -20.0
+DIPLOMACY_AGGRESSION_FLOOR = -10.0
+DIPLOMACY_REBEL_PARENT_RELATION = -100.0
+DIPLOMACY_MILITARY_WEIGHT = 1.0
+DIPLOMACY_TERRITORY_WEIGHT = 0.8
+DIPLOMACY_AI_STALEMATE_DELAY = 60.0
+
+ALLIANCE_THRESHOLD = 90.0
+ALLIANCE_RELATION = 98.0
+ALLIANCE_END_RELATION = 35.0
+ALLIANCE_FORM_RATIO = 1.25
+ALLIANCE_FORM_COMBINED_RATIO = 0.60
+ALLIANCE_END_RATIO = 1.05
+ALLIANCE_END_COMBINED_RATIO = 0.48
+ALLIANCE_MILITARY_WEIGHT = 0.65
+ALLIANCE_TERRITORY_WEIGHT = 0.35
+ALLIANCE_MIN_RELATION = -75.0
+ALLIANCE_REQUEST_SCORE = 0.40
+ALLIANCE_ACCEPT_SCORE = 0.38
+ALLIANCE_CHECK_INTERVAL = 2.0
+ALLIANCE_RETRY_DELAY = 120.0
+ALLIANCE_TARGET_BONUS = 40.0
+ALLIANCE_PERSONALITIES = {
+    "Terran Empire": 0.80,
+    "Crimson Dominion": 0.35,
+    "Emerald Empire": 0.80,
+    "Hand of the Void": 0.40,
+    "Solar Ascendancy": 0.60,
+    "Violet Directorate": 0.25,
+    "Rose Republic": 0.95,
+    "Cyan League": 0.85,
+    "Ember Coalition": 0.65,
+    "Sons of Purity": 0.20,
+}
+ALLIANCE_DEFAULT_PERSONALITY = 0.55
+
+ALLIANCE_SCORE_PRESSURE = 0.45
+ALLIANCE_SCORE_TRUST = 0.20
+ALLIANCE_SCORE_OPPOSITION = 0.15
+ALLIANCE_SCORE_PERSONALITY = 0.20

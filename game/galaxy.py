@@ -10,6 +10,8 @@ import pygame
 from . import config
 from .combat import fire_at_target, gun_range, resolve_fleet_arrival
 from .command import CommandDirector
+from .diplomacy import Diplomacy
+from .alliance import AllianceDirector
 from .models import CombatImpact, CombatShot, Empire, Explosion, Fleet, StarSystem
 from .galaxy_generation import GalaxyLayout, active_empire_indices, generate_random_galaxy, resolve_empire_starts
 
@@ -37,6 +39,8 @@ class Galaxy:
         self.autopilot = False
         self.player_succession_complete = False
         self.command = CommandDirector(self)
+        self.diplomacy = Diplomacy(self)
+        self.alliances = AllianceDirector(self)
         self.nuclear_cooldown = 0.0
         self.nuked_grace: dict[int, float] = {}
         self.pending_messages: list[str] = []
@@ -101,8 +105,11 @@ class Galaxy:
         self._install_layout(layout)
         self._place_nuclear_depots()
         self._create_empires()
+        self.diplomacy.initialize(self._active_empire_indices)
+        self.alliances.reset()
         self._assign_starts(layout)
         self.command.initialize()
+        self.diplomacy.sync()
         self._build_spatial_grid()
         self._prev_owners = {system.id: system.owner_id for system in self.systems}
         for system in self.systems:
@@ -183,6 +190,7 @@ class Galaxy:
             self.combat_impacts = self.combat_impacts[-config.MAX_VISIBLE_IMPACTS:]
         self._prune_colonization_history()
         self._produce_ships(dt)
+        self.diplomacy.begin()
         forces_before = self._snapshot_forces()
         self._update_fleets(dt)
         self._combat_tick_accum += dt
@@ -199,7 +207,11 @@ class Galaxy:
         self._update_happiness(dt)
         self._update_rebellions(dt)
         self._update_empire_status()
+        self.diplomacy.flush()
         self.command.update(dt)
+        self.diplomacy.end()
+        self.alliances.validate()
+        self._ship_count_cache = None
 
     @staticmethod
     def _unpack_empire(entry: list) -> tuple[str, tuple[int, int, int], int, float]:
@@ -363,19 +375,24 @@ class Galaxy:
         if self._launch_exact(system.id, best_sid, amount, best_route):
             self.new_ship_accum[system.id] = accumulated - amount
 
-    def _launch_exact(self, source_id: int, target_id: int, amount: int, route: Optional[tuple[int, ...]] = None) -> bool:
+    def _launch_exact(self, source_id: int, target_id: int, amount: int, route: Optional[tuple[int, ...]] = None, explicit: bool = False) -> bool:
         source = self.systems[source_id]
         if source.owner_id is None or not self.command.can_order(source.owner_id):
             return False
-        if source.ships < amount:
+        if amount <= 0 or source.ships < amount:
             return False
         if route is None:
-            route = self.shortest_path(source_id, target_id)
-            if route is None or len(route) < 2:
-                return False
+            route = self.shortest_path(source_id, target_id) if explicit else self.diplomatic_route(source_id, target_id, source.owner_id)
+        elif not explicit and not self.diplomacy.route_allowed(source.owner_id, route):
+            route = self.diplomatic_route(source_id, target_id, source.owner_id)
+        if route is None or len(route) < 2:
+            return False
+        if explicit:
+            self.diplomacy.order_aggression(source.owner_id, route)
         source.ships -= amount
-        self.fleets.append(Fleet(id=self.next_fleet_id, owner_id=source.owner_id, source_id=source_id, target_id=target_id, ships=float(amount), route=route, route_index=1, segment_progress=0.0))
+        self.fleets.append(Fleet(id=self.next_fleet_id, owner_id=source.owner_id, source_id=source_id, target_id=target_id, ships=float(amount), route=route, route_index=1, segment_progress=0.0, position=source.pos.copy(), aggressive_order=explicit))
         self.next_fleet_id += 1
+        self._ship_count_cache = None
         return True
 
     def missile_inbound(self, system_id: int) -> bool:
@@ -405,6 +422,7 @@ class Galaxy:
         route = self.shortest_path(origin.id, target_id)
         if route is None or len(route) < 2:
             return False, "No route exists from your territory to that system."
+        self.diplomacy.aggression(config.PLAYER_ID, target.owner_id)
         empire.missiles_remaining -= 1
         empire.happiness = max(0.0, empire.happiness - config.NUKE_LAUNCHER_HAPPINESS_COST)
         self.nuclear_cooldown = config.NUCLEAR_GLOBAL_COOLDOWN
@@ -419,6 +437,8 @@ class Galaxy:
                 route_index=1,
                 segment_progress=0.0,
                 is_missile=True,
+                position=origin.pos.copy(),
+                aggressive_order=True,
             )
         )
         self.next_fleet_id += 1
@@ -441,6 +461,8 @@ class Galaxy:
         if route is None or len(route) < 2:
             return False
         target = self.systems[target_id]
+        if not self.nuclear_target_allowed(source.owner_id, target):
+            return False
         if target.owner_id == config.PLAYER_ID:
             self.pending_messages.append(f"Nuclear missile inbound to {target.name}!")
         empire.missiles_remaining -= 1
@@ -457,26 +479,37 @@ class Galaxy:
                 route_index=1,
                 segment_progress=0.0,
                 is_missile=True,
+                position=source.pos.copy(),
             )
         )
         self.next_fleet_id += 1
         return True
 
-    def _apply_nuclear_strike(self, node: StarSystem) -> None:
+    def nuclear_target_allowed(self, empire_id, target):
+        if not self.diplomacy.hostile(empire_id, target.owner_id):
+            return False
+        radius = config.NUCLEAR_EFFECT_RADIUS
+        if any(node.owner_id is not None and not self.diplomacy.hostile(empire_id, node.owner_id) for node in self._nearby_systems(target.pos, radius)):
+            return False
+        if config.NUCLEAR_KILLS_FLEETS and any(not fleet.is_missile and not self.diplomacy.hostile(empire_id, fleet.owner_id) and fleet.position.distance_to(target.pos) < radius for fleet in self.fleets):
+            return False
+        return not any(not self.diplomacy.hostile(empire_id, ship.owner_id) and ship.position.distance_to(target.pos) <= radius for ship in self.command.ships.values())
+
+    def _apply_nuclear_strike(self, node: StarSystem, attacker: int) -> None:
         if node.owner_id is None:
             return
         if node.ships > 0.0:
             loss = node.ships
             node.ships = 0.0
-            self._record_casualties(node.owner_id, loss)
+            self.diplomacy.military_loss(attacker, node.owner_id, loss)
             if node.owner_id == config.PLAYER_ID and loss >= 1.0:
                 self.pending_messages.append(f"All ships lost at {node.name}!")
         production_damage = config.NUCLEAR_PRODUCTION_DAMAGE
         if production_damage > 0.0:
             node.production *= (1.0 - production_damage)
 
-    def _detonate(self, system: StarSystem) -> None:
-        self.command.on_nuclear_blast(system.pos, config.NUCLEAR_EFFECT_RADIUS)
+    def _detonate(self, system: StarSystem, attacker: int) -> None:
+        self.command.on_nuclear_blast(system.pos, config.NUCLEAR_EFFECT_RADIUS, attacker)
         affected = [system]
         for other in self.systems:
             if other.id == system.id:
@@ -485,14 +518,16 @@ class Galaxy:
             if distance < config.NUCLEAR_EFFECT_RADIUS:
                 affected.append(other)
         for node in affected:
-            self._apply_nuclear_strike(node)
+            self.diplomacy.aggression(attacker, node.owner_id)
+            self._apply_nuclear_strike(node, attacker)
         if config.NUCLEAR_KILLS_FLEETS:
             destroyed_ids: set[int] = set()
             for fleet in self.fleets:
                 if fleet.is_missile:
                     continue
                 if fleet.position.distance_to(system.pos) < config.NUCLEAR_EFFECT_RADIUS:
-                    self._record_casualties(fleet.owner_id, fleet.ships)
+                    self.diplomacy.aggression(attacker, fleet.owner_id)
+                    self.diplomacy.military_loss(attacker, fleet.owner_id, fleet.ships)
                     if fleet.owner_id == config.PLAYER_ID and fleet.ships >= 1.0:
                         self.pending_messages.append("A fleet of yours was vaporised in the blast!")
                     destroyed_ids.add(fleet.id)
@@ -577,6 +612,69 @@ class Galaxy:
                 queue.append(neighbor)
         return None
 
+    def diplomatic_route(self, source_id, target_id, empire_id):
+        from collections import deque
+        if source_id == target_id:
+            return (source_id,)
+        direct = self.shortest_path(source_id, target_id)
+        if direct is not None and self.diplomacy.route_allowed(empire_id, direct):
+            return direct
+        if self.systems[target_id].owner_id not in (None, empire_id) and not self.diplomacy.hostile(empire_id, self.systems[target_id].owner_id):
+            return None
+        previous = {source_id: None}
+        queue = deque([source_id])
+        while queue:
+            current = queue.popleft()
+            for neighbor in self.neighbors.get(current, ()):
+                if neighbor in previous:
+                    continue
+                owner = self.systems[neighbor].owner_id
+                if owner not in (None, empire_id) and not self.diplomacy.hostile(empire_id, owner):
+                    continue
+                previous[neighbor] = current
+                if neighbor == target_id:
+                    path = [neighbor]
+                    while previous[path[-1]] is not None:
+                        path.append(previous[path[-1]])
+                    return tuple(reversed(path))
+                queue.append(neighbor)
+        return None
+
+    def retreat_route(self, source_id, target_id, empire_id):
+        route = self.diplomatic_route(source_id, target_id, empire_id)
+        if route is not None:
+            return route
+        if self.systems[source_id].owner_id == empire_id:
+            return (source_id,)
+        from collections import deque
+        previous = {source_id: None}
+        queue = deque([source_id])
+        fallback = None
+        while queue:
+            current = queue.popleft()
+            owner = self.systems[current].owner_id
+            if owner == empire_id:
+                path = [current]
+                while previous[path[-1]] is not None:
+                    path.append(previous[path[-1]])
+                return tuple(reversed(path))
+            if fallback is None and self.diplomacy.can_target(empire_id, owner):
+                fallback = current
+            for neighbor in self.neighbors.get(current, ()):
+                if neighbor in previous:
+                    continue
+                owner = self.systems[neighbor].owner_id
+                if owner not in (None, empire_id) and not self.diplomacy.hostile(empire_id, owner):
+                    continue
+                previous[neighbor] = current
+                queue.append(neighbor)
+        if fallback is not None:
+            path = [fallback]
+            while previous[path[-1]] is not None:
+                path.append(previous[path[-1]])
+            return tuple(reversed(path))
+        return None
+
     def reachable_system_ids(self, source_id: int) -> set[int]:
         if source_id not in self.neighbors:
             return set()
@@ -593,25 +691,13 @@ class Galaxy:
                 queue.append(neighbor)
         return reachable
 
-    def launch_fleet(self, source_id: int, target_id: int, send_percent: int) -> bool:
-        if source_id < 0 or source_id >= len(self.systems):
-            return False
-        if target_id < 0 or target_id >= len(self.systems):
+    def launch_fleet(self, source_id: int, target_id: int, send_percent: int, explicit: bool = False) -> bool:
+        if not (0 <= source_id < len(self.systems) and 0 <= target_id < len(self.systems)):
             return False
         source = self.systems[source_id]
-        if source.owner_id is None or not self.command.can_order(source.owner_id):
-            return False
-        route = self.shortest_path(source_id, target_id)
-        if route is None or len(route) < 2:
-            return False
         fraction = max(0.0, min(1.0, send_percent / 100.0))
         amount = math.floor(source.ships * fraction)
-        if amount < 1:
-            return False
-        source.ships -= amount
-        self.fleets.append(Fleet(id=self.next_fleet_id, owner_id=source.owner_id, source_id=source_id, target_id=target_id, ships=float(amount), route=route, route_index=1, segment_progress=0.0))
-        self.next_fleet_id += 1
-        return True
+        return self._launch_exact(source_id, target_id, amount, explicit=explicit)
 
     def fleet_position(self, fleet: Fleet) -> pygame.Vector2:
         source = self.systems[fleet.source_id]
@@ -658,6 +744,8 @@ class Galaxy:
         detonations: list[Fleet] = []
         surviving_fleets: list[Fleet] = []
         for fleet in self.fleets:
+            if not fleet.is_missile and fleet.ships <= config.COMBAT_MIN_SHIPS:
+                continue
             speed = config.FLEET_SPEED
             if fleet.is_missile:
                 speed *= config.NUCLEAR_MISSILE_SPEED_MULT
@@ -665,9 +753,44 @@ class Galaxy:
             next_id = fleet.route[fleet.route_index] if fleet.route_index < len(fleet.route) else fleet.route[-1]
             current_system = self.systems[current_id]
             next_system = self.systems[next_id]
+            if not fleet.is_missile and next_system.owner_id not in (None, fleet.owner_id) and not self.diplomacy.hostile(fleet.owner_id, next_system.owner_id):
+                if fleet.aggressive_order:
+                    self.diplomacy.aggression(fleet.owner_id, next_system.owner_id)
+                    fleet.blocked_since = None
+                else:
+                    retreat = self.retreat_route(current_id, fleet.target_id, fleet.owner_id)
+                    current_allowed = current_system.owner_id in (None, fleet.owner_id) or self.diplomacy.hostile(fleet.owner_id, current_system.owner_id)
+                    if retreat is None or (fleet.segment_progress > 0 and not current_allowed):
+                        if fleet.blocked_since is None:
+                            fleet.blocked_since = self.sim_time
+                        if not self.alliances.allied(fleet.owner_id, next_system.owner_id) and self.sim_time - fleet.blocked_since >= config.DIPLOMACY_AI_STALEMATE_DELAY >= 0:
+                            self.diplomacy.aggression(fleet.owner_id, next_system.owner_id)
+                            fleet.blocked_since = None
+                        else:
+                            surviving_fleets.append(fleet)
+                            continue
+                    else:
+                        fleet.blocked_since = None
+                        fleet.target_id = retreat[-1]
+                        fleet.progress = 0.0
+                        if fleet.segment_progress > 0.0:
+                            fleet.route = (next_id,) + retreat
+                            fleet.route_index = 1
+                            fleet.segment_progress = max(0.0, 1.0 - fleet.segment_progress)
+                            current_system, next_system = next_system, current_system
+                        elif len(retreat) == 1:
+                            arrived.append(fleet)
+                            continue
+                        else:
+                            fleet.route = retreat
+                            fleet.route_index = 1
+                            fleet.segment_progress = 0.0
+                            next_system = self.systems[retreat[1]]
+            else:
+                fleet.blocked_since = None
             segment_distance = current_system.pos.distance_to(next_system.pos)
             fleet.segment_progress += (speed * dt) / max(1.0, segment_distance)
-            if fleet.segment_progress <= 1.0:
+            if fleet.segment_progress < 1.0:
                 fleet.position = current_system.pos.lerp(next_system.pos, min(1.0, fleet.segment_progress))
             else:
                 fleet.position = next_system.pos
@@ -682,6 +805,9 @@ class Galaxy:
                     fleet.route_index += 1
                     fleet.segment_progress = 0.0
                     if not fleet.is_missile and next_system.owner_id != fleet.owner_id:
+                        old_owner = next_system.owner_id
+                        before = next_system.ships
+                        fleet_before = fleet.ships
                         if next_system.ships > config.COMBAT_MIN_SHIPS:
                             if fleet.ships > next_system.ships:
                                 next_system.owner_id = fleet.owner_id
@@ -692,26 +818,49 @@ class Galaxy:
                         else:
                             next_system.owner_id = fleet.owner_id
                             next_system.ships = 0.0
+                        self.diplomacy.military_loss(fleet.owner_id, old_owner, before - next_system.ships)
+                        self.diplomacy.military_loss(old_owner, fleet.owner_id, fleet_before - fleet.ships)
+                        if next_system.owner_id != old_owner:
+                            self.diplomacy.conquest(fleet.owner_id, old_owner)
             if fleet.ships > config.COMBAT_MIN_SHIPS:
                 surviving_fleets.append(fleet)
         self.fleets = surviving_fleets
         for fleet in arrived:
             target = self.systems[fleet.target_id]
+            old_owner = target.owner_id
+            defenders = target.ships
+            attackers = fleet.ships
+            if old_owner != fleet.owner_id:
+                if old_owner is not None and not self.diplomacy.hostile(fleet.owner_id, old_owner):
+                    if not fleet.aggressive_order:
+                        self.fleets.append(fleet)
+                        continue
+                    self.diplomacy.aggression(fleet.owner_id, old_owner)
             resolve_fleet_arrival(fleet, target)
+            if old_owner != fleet.owner_id:
+                if target.owner_id == fleet.owner_id:
+                    self.diplomacy.military_loss(fleet.owner_id, old_owner, defenders)
+                    self.diplomacy.military_loss(old_owner, fleet.owner_id, max(0.0, attackers - target.ships))
+                    self.diplomacy.conquest(fleet.owner_id, old_owner)
+                else:
+                    self.diplomacy.military_loss(fleet.owner_id, old_owner, defenders - target.ships)
+                    self.diplomacy.military_loss(old_owner, fleet.owner_id, attackers)
         for fleet in detonations:
-            self._detonate(self.systems[fleet.target_id])
+            target = self.systems[fleet.target_id]
+            if fleet.aggressive_order or self.nuclear_target_allowed(fleet.owner_id, target):
+                self._detonate(target, fleet.owner_id)
         self._merge_fleets()
 
     def _merge_fleets(self) -> None:
         if len(self.fleets) < config.FLEET_MERGE_THRESHOLD:
             return
-        segments: dict[tuple[int, int, int], Fleet] = {}
+        segments: dict[tuple[int, int, int, int, bool, float | None], Fleet] = {}
         merged: list[Fleet] = []
         for fleet in self.fleets:
             if fleet.is_missile or fleet.route_index >= len(fleet.route):
                 merged.append(fleet)
                 continue
-            key = (fleet.owner_id, fleet.target_id, fleet.route[fleet.route_index - 1], fleet.route[fleet.route_index])
+            key = (fleet.owner_id, fleet.target_id, fleet.route[fleet.route_index - 1], fleet.route[fleet.route_index], fleet.aggressive_order, fleet.blocked_since)
             lead = segments.get(key)
             if lead is None:
                 segments[key] = fleet
@@ -808,6 +957,11 @@ class Galaxy:
             emitted += 1
         return emitted
 
+    def _diplomatic_fire(self, shooter, target, *args):
+        before = target.ships
+        fire_at_target(shooter, target, *args)
+        self.diplomacy.military_loss(shooter.owner_id, target.owner_id, before - target.ships)
+
     def _update_standoff_combat(self, dt: float, visual_dt: float) -> None:
         shot_allowance = max(0, config.MAX_VISIBLE_SHOTS - len(self.combat_shots))
         self._active_shot_streams.clear()
@@ -819,11 +973,11 @@ class Galaxy:
             for other in self._nearby_systems(system.pos, shooter_range):
                 if other.id == system.id:
                     continue
-                if other.owner_id is None or other.owner_id == system.owner_id:
+                if not self.diplomacy.hostile(system.owner_id, other.owner_id):
                     continue
                 if other.ships <= config.COMBAT_MIN_SHIPS:
                     continue
-                fire_at_target(system, other, system.pos, other.pos, dt, config.SYSTEM_VS_SYSTEM_PER_SHIP, self.rng, True)
+                self._diplomatic_fire(system, other, system.pos, other.pos, dt, config.SYSTEM_VS_SYSTEM_PER_SHIP, self.rng, True)
                 emitted = self._emit_combat_stream_shots(
                     ("system", system.id, other.id),
                     system.pos,
@@ -846,11 +1000,11 @@ class Galaxy:
             shooter_range = gun_range(fleet)
             shooter_color = self.empires[fleet.owner_id].color
             for system in self._nearby_systems(fleet.position, shooter_range):
-                if system.owner_id is None or system.owner_id == fleet.owner_id:
+                if not self.diplomacy.hostile(fleet.owner_id, system.owner_id):
                     continue
                 if system.ships <= config.COMBAT_MIN_SHIPS:
                     continue
-                fire_at_target(fleet, system, fleet.position, system.pos, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
+                self._diplomatic_fire(fleet, system, fleet.position, system.pos, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
                 emitted = self._emit_combat_stream_shots(
                     ("fleet-system", fleet.id, system.id),
                     fleet.position,
@@ -864,7 +1018,7 @@ class Galaxy:
                 shot_allowance -= emitted
                 self.active_combat[system.id] = self.active_combat.get(system.id, 0.0) + config.FLEET_VS_FLEET_PER_SHIP * config.DEFENDER_BONUS
             for other in self._nearby_fleets(fleet.position, shooter_range, fleet_grid):
-                if other is fleet or other.owner_id == fleet.owner_id:
+                if other is fleet or not self.diplomacy.hostile(fleet.owner_id, other.owner_id):
                     continue
                 if other.is_missile:
                     continue
@@ -874,7 +1028,7 @@ class Galaxy:
                 if pair in seen_pairs:
                     continue
                 seen_pairs.add(pair)
-                fire_at_target(fleet, other, fleet.position, other.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
+                self._diplomatic_fire(fleet, other, fleet.position, other.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
                 emitted = self._emit_combat_stream_shots(
                     ("fleet-fleet", fleet.id, other.id),
                     fleet.position,
@@ -887,7 +1041,7 @@ class Galaxy:
                 )
                 shot_allowance -= emitted
                 other_color = self.empires[other.owner_id].color
-                fire_at_target(other, fleet, other.position, fleet.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
+                self._diplomatic_fire(other, fleet, other.position, fleet.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
                 emitted = self._emit_combat_stream_shots(
                     ("fleet-fleet", other.id, fleet.id),
                     other.position,
@@ -984,6 +1138,7 @@ class Galaxy:
             return node.ships + self.empires[node.owner_id].happiness
         best = max(neighbours, key=neighbour_weight)
         new_owner = best.owner_id
+        self.diplomacy.defection(new_owner, empire.id, [system])
         system.owner_id = new_owner
         self.gathering_points.discard(system.id)
         self._claim_depots(system, new_owner)
@@ -1100,6 +1255,7 @@ class Galaxy:
                     min_distance = closest_dist
                     nearest_rebel = rebel
             if nearest_rebel is not None:
+                self.diplomacy.defection(nearest_rebel.id, empire.id, defector_list)
                 for system in defector_list:
                     system.owner_id = nearest_rebel.id
                     self.gathering_points.discard(system.id)
@@ -1125,6 +1281,8 @@ class Galaxy:
         )
         self.next_empire_id += 1
         self.empires.append(rebel)
+        self.diplomacy.add_rebel(rebel.id, empire.id)
+        self.diplomacy.defection(rebel.id, empire.id, defector_list)
 
         for system in defector_list:
             system.owner_id = rebel.id

@@ -344,7 +344,7 @@ class PlayerController:
             target = self.galaxy.system_at(world_pos)
             if target is None:
                 return
-            if self.galaxy.command.move(config.PLAYER_ID, target.id):
+            if self.galaxy.command.move(config.PLAYER_ID, target.id, explicit=True):
                 self._set_message(f"Command ship relocating to {target.name}.")
             else:
                 self._set_message("Select a different friendly system reachable through your territory.")
@@ -387,10 +387,10 @@ class PlayerController:
 
             if self.use_percent:
                 amount = int(source.ships * max(0, min(100, self.send_percent)) / 100)
-                launched = self.galaxy._launch_exact(source.id, target.id, amount, route) if amount > 0 else False
+                launched = self.galaxy._launch_exact(source.id, target.id, amount, route, explicit=True) if amount > 0 else False
             else:
                 amount = max(0, int(self.send_count))
-                launched = self.galaxy._launch_exact(source.id, target.id, amount, route) if amount > 0 else False
+                launched = self.galaxy._launch_exact(source.id, target.id, amount, route, explicit=True) if amount > 0 else False
 
             if launched:
                 launched_count += 1
