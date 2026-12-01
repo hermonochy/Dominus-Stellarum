@@ -649,7 +649,7 @@ class Galaxy:
             if system.owner_id is None or system.owner_id == previous:
                 continue
             empire = self.empires[system.owner_id]
-            empire.happiness = min(config.HAPPINESS_MAX, empire.happiness + config.SYSTEM_CAPTURE_HAPPINESS_GAIN)
+            empire.happiness = min(config.HAPPINESS_MAX, empire.happiness + config.EXPANSION_INSTABILITY)
             self._claim_depots(system, system.owner_id)
         self._prev_owners = {system.id: system.owner_id for system in self.systems}
 

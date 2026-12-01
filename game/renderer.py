@@ -1056,7 +1056,7 @@ class Renderer:
         )
         self.screen.blit(stats, stats.get_rect(midtop=(sw // 2, 14)))
         mood_surface = self.small_font.render(
-            f"Happiness: {int(player_empire.happiness)}% ({mood})",
+            f"Stability: {int(player_empire.happiness)}% ({mood})",
             True,
             mood_color,
         )
