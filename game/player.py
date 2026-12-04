@@ -206,7 +206,7 @@ class PlayerController:
             self._set_message("You can only select your own systems.")
             return
 
-        if ctrl_held:
+        if ctrl_held or shift_held:
             if system.id in self.selected_system_ids:
                 self.selected_system_ids.remove(system.id)
                 if self.selected_system_id == system.id:
@@ -214,9 +214,6 @@ class PlayerController:
             else:
                 self.selected_system_ids.add(system.id)
                 self.selected_system_id = system.id
-        elif shift_held:
-            self.selected_system_ids.add(system.id)
-            self.selected_system_id = system.id
         else:
             self.selected_system_ids = {system.id}
             self.selected_system_id = system.id
@@ -263,10 +260,8 @@ class PlayerController:
         ctrl_held = bool(modifiers & pygame.KMOD_CTRL)
         shift_held = bool(modifiers & pygame.KMOD_SHIFT)
 
-        if ctrl_held:
+        if ctrl_held or shift_held:
             self.selected_system_ids.symmetric_difference_update(selected)
-        elif shift_held:
-            self.selected_system_ids.update(selected)
         else:
             self.selected_system_ids = selected
 
