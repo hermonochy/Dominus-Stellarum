@@ -3,7 +3,8 @@ import random
 import pygame
 
 from . import config
-from .galaxy_generation import GALAXY_DIRECTORY
+from .galaxy_generation import GALAXY_DIRECTORY, load_galaxy
+from .empire_roster import EmpireRoster
 from .savegame import delete_save_file, list_save_files, rename_save_file
 
 class _RangeSetting:
@@ -14,11 +15,14 @@ class _RangeSetting:
         self.maximum = maximum
         self.step = step
         self.fmt = fmt
+        self.fixed_value = None
 
     def display(self) -> str:
-        return self.fmt.format(getattr(config, self.attr))
+        return self.fmt.format(self.fixed_value if self.fixed_value is not None else getattr(config, self.attr))
 
     def adjust(self, direction: int) -> None:
+        if self.fixed_value is not None:
+            return
         value = getattr(config, self.attr)
         value = value + direction * self.step
         value = max(self.minimum, min(self.maximum, value))
@@ -76,23 +80,36 @@ class _EmpireSetting:
     label = "Your empire"
 
     def __init__(self):
+        self.roster = EmpireRoster.defaults()
         self.index = config.DEFAULT_PLAYER_EMPIRE_INDEX
 
+    def set_roster(self, roster):
+        self.roster = roster
+        if self.index not in roster.empires:
+            self.index = next(iter(roster.empires), None)
+        self.select(self.index)
+
     def display(self) -> str:
-        return config.EMPIRES[self.index][0]
+        return self.roster.empires[self.index].name if self.index in self.roster.empires else "No empires"
 
     @property
     def color(self) -> tuple[int, int, int]:
-        return config.EMPIRES[self.index][1]
+        return self.roster.empires[self.index].color if self.index in self.roster.empires else config.MUTED_TEXT
+
+    def select(self, eid):
+        if eid in self.roster.empires:
+            self.index = eid
+            config.PLAYER_EMPIRE_INDEX = eid
 
     def adjust(self, direction: int) -> None:
-        self.index = (self.index + direction) % len(config.EMPIRES)
-        config.PLAYER_EMPIRE_INDEX = self.index
+        ids = list(self.roster.empires)
+        if ids:
+            self.select(ids[(ids.index(self.index) + direction) % len(ids)] if self.index in ids else ids[0])
 
 HELP_CONTENT = [
     ("heading", "THE OBJECTIVE"),
     ("text", "You begin with a single home system and a modest fleet. Systems under your control produce ships over time, and the more of the galaxy you hold, the greater your industrial capacity."),
-    ("text", "Victory belongs to the last empire standing: control every system to win. The AI empires are playing for the same prize, and any one of them can take the galaxy from you."),
+    ("text", "Victory belongs to the last empire standing. The AI empires are playing for the same prize, and any one of them can take the galaxy from you."),
     ("gap", ""),
 
     ("heading", "COMMAND SHIP AND CAPITAL"),
@@ -133,7 +150,7 @@ HELP_CONTENT = [
 
     ("heading", "INTERFACE"),
     ("text", "Hover a system to inspect its owner, garrison, production, gun range and hyperlanes. Click an empire in the bottom bar to open its dossier."),
-    ("text", "Drag the divider above the bottom bar to resize the empire rankings panel. Pan with middle-drag or the arrow keys, and zoom with the mouse wheel."),
+    ("text", "Drag the divider above the bottom bar to resize the empire rankings panel. Scroll over the panel to reveal additional empires. Pan with middle-drag or the arrow keys, and zoom over the map with the mouse wheel."),
     ("gap", ""),
 
     ("heading", "KEYBOARD AND MOUSE REFERENCE"),
@@ -169,7 +186,7 @@ class MainMenu:
         self.settings = [
             self.galaxy_setting,
             _RangeSetting("Star systems", "STAR_COUNT", 100, 1000, 50),
-            _RangeSetting("Empires", "EMPIRE_COUNT", 2, 10, 1),
+            _RangeSetting("Empires", "EMPIRE_COUNT", 2, len(config.EMPIRES), 1),
             _RangeSetting("Starting ships", "STARTING_SHIPS", 10, 200, 5),
             _RangeSetting("Fleet speed", "FLEET_SPEED", 5, 40, 1),
             self.empire_setting,
@@ -207,6 +224,16 @@ class MainMenu:
         self._dialog_overlay = None
         self._dialog_overlay_size = None
         self._dialog_font_cache = {}
+        self._roster_key = None
+        self._roster_error = ""
+        self._map_layout = None
+        self._random_empire_count = min(len(config.EMPIRES), max(2, config.EMPIRE_COUNT))
+        self._random_player = config.DEFAULT_PLAYER_EMPIRE_INDEX
+        self.empire_picker = False
+        self.empire_picker_scroll = 0
+        self.empire_picker_rows = []
+        self.empire_picker_visible = 1
+        self.empire_picker_close = None
 
     @property
     def galaxy_file(self):
@@ -223,11 +250,15 @@ class MainMenu:
         self.error_message = ""
         self.status_message = ""
         self.galaxy_setting.refresh()
+        self.empire_picker = False
         self.page = "main"
         self.scroll = 0
 
     def sync_settings(self) -> None:
         self.empire_setting.index = config.PLAYER_EMPIRE_INDEX
+        if self.galaxy_file is None:
+            self._random_empire_count = min(len(config.EMPIRES), max(2, config.EMPIRE_COUNT))
+        self._roster_key = None
         for index, name in enumerate(self.difficulty_setting.names):
             preset = config.DIFFICULTY_PRESETS[name]
             if all(getattr(config, key) == value for key, value in preset.items()):
@@ -419,6 +450,118 @@ class MainMenu:
                 self.confirm_delete_visible = False
                 self.pending_delete_path = None
 
+    def refresh_galaxy_roster(self):
+        path = self.galaxy_file
+        try:
+            key = (path, path.stat().st_mtime_ns if path is not None else None)
+        except OSError as exc:
+            self._roster_error = str(exc)
+            return
+        if self._roster_key != key:
+            previous = self._roster_key
+            if previous is not None and previous[0] is None:
+                self._random_empire_count = config.EMPIRE_COUNT
+                self._random_player = self.empire_setting.index
+            self._roster_key = key
+            self._map_layout = None
+            self._roster_error = ""
+            self.empire_picker = False
+            if path is None:
+                self.settings[1].fixed_value = None
+                self.settings[2].fixed_value = None
+                config.EMPIRE_COUNT = min(len(config.EMPIRES), max(2, self._random_empire_count))
+                if previous is not None and previous[0] is not None:
+                    self.empire_setting.index = self._random_player
+                self.empire_setting.set_roster(EmpireRoster.defaults())
+            else:
+                try:
+                    self._map_layout = load_galaxy(path)
+                    roster = self._map_layout.roster
+                    self.empire_setting.set_roster(roster)
+                    self.settings[1].fixed_value = len(self._map_layout.systems)
+                    self.settings[2].fixed_value = len(roster.empires)
+                    self._map_layout.validate(playable=True, empire_indices=list(roster.empires))
+                except (OSError, ValueError) as exc:
+                    self._roster_error = str(exc)
+                    if self._map_layout is None:
+                        self.empire_setting.set_roster(EmpireRoster())
+                        self.settings[1].fixed_value = 0
+                        self.settings[2].fixed_value = 0
+        if path is not None and self._map_layout is not None:
+            config.EMPIRE_COUNT = len(self._map_layout.roster.empires)
+        if self.empire_setting.index in self.empire_setting.roster.empires:
+            config.PLAYER_EMPIRE_INDEX = self.empire_setting.index
+
+    def _open_empire_picker(self):
+        self.empire_picker = True
+        ids = list(self.empire_setting.roster.empires)
+        self.empire_picker_scroll = ids.index(self.empire_setting.index) if self.empire_setting.index in ids else 0
+
+    def _handle_empire_picker(self, event):
+        if event.type == pygame.MOUSEWHEEL:
+            self.empire_picker_scroll = max(0, self.empire_picker_scroll - 3 * event.y)
+        elif event.type == pygame.KEYDOWN:
+            if event.key in (pygame.K_ESCAPE, pygame.K_RETURN):
+                self.empire_picker = False
+            elif event.key in (pygame.K_UP, pygame.K_DOWN):
+                self.empire_setting.adjust(-1 if event.key == pygame.K_UP else 1)
+                ids = list(self.empire_setting.roster.empires)
+                if self.empire_setting.index in ids:
+                    index = ids.index(self.empire_setting.index)
+                    if index < self.empire_picker_scroll:
+                        self.empire_picker_scroll = index
+                    elif index >= self.empire_picker_scroll + self.empire_picker_visible:
+                        self.empire_picker_scroll = index - self.empire_picker_visible + 1
+            elif event.key in (pygame.K_PAGEUP, pygame.K_PAGEDOWN):
+                self.empire_picker_scroll = max(0, self.empire_picker_scroll + (-1 if event.key == pygame.K_PAGEUP else 1) * self.empire_picker_visible)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self.empire_picker_close and self.empire_picker_close.collidepoint(event.pos):
+                self.empire_picker = False
+            else:
+                for rect, eid in self.empire_picker_rows:
+                    if rect.collidepoint(event.pos):
+                        self.empire_setting.select(eid)
+                        self.empire_picker = False
+                        return
+
+    def _draw_empire_picker(self, screen):
+        sw, sh = screen.get_size()
+        shade = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 190))
+        screen.blit(shade, (0, 0))
+        panel = pygame.Rect(0, 0, min(680, sw - 40), min(650, sh - 40))
+        panel.center = screen.get_rect().center
+        pygame.draw.rect(screen, config.PANEL_LIGHT, panel, border_radius=10)
+        pygame.draw.rect(screen, config.LANE_HIGHLIGHT, panel, 2, border_radius=10)
+        title = pygame.font.Font(None, 36)
+        font = pygame.font.Font(None, 25)
+        screen.blit(title.render("SELECT YOUR EMPIRE", True, config.TEXT), (panel.x + 20, panel.y + 16))
+        ids = list(self.empire_setting.roster.empires)
+        self.empire_picker_visible = max(1, (panel.height - 126) // 36)
+        self.empire_picker_scroll = min(self.empire_picker_scroll, max(0, len(ids) - self.empire_picker_visible))
+        self.empire_picker_rows = []
+        for i, eid in enumerate(ids[self.empire_picker_scroll:self.empire_picker_scroll + self.empire_picker_visible]):
+            spec = self.empire_setting.roster.empires[eid]
+            row = pygame.Rect(panel.x + 16, panel.y + 61 + i * 36, panel.width - 32, 34)
+            selected = eid == self.empire_setting.index
+            pygame.draw.rect(screen, config.PANEL, row, border_radius=5)
+            pygame.draw.rect(screen, config.SELECTION_COLOR if selected else config.LANE_COLOR, row, 2 if selected else 1, border_radius=5)
+            swatch = pygame.Rect(row.x + 9, row.y + 7, 20, 20)
+            pygame.draw.rect(screen, spec.color, swatch, border_radius=3)
+            pygame.draw.rect(screen, config.MUTED_TEXT, swatch, 1, border_radius=3)
+            name = spec.name
+            while len(name) > 3 and font.size(name)[0] > row.width - 50:
+                name = name[:-4] + "..."
+            screen.blit(font.render(name, True, config.TEXT), (row.x + 39, row.y + 7))
+            self.empire_picker_rows.append((row, eid))
+        status = f"{len(ids)} empires | Scroll or use arrow keys" if ids else "No empires available in this galaxy"
+        screen.blit(font.render(status, True, config.MUTED_TEXT), (panel.x + 16, panel.bottom - 50))
+        self.empire_picker_close = pygame.Rect(panel.right - 112, panel.bottom - 52, 96, 34)
+        pygame.draw.rect(screen, config.PANEL, self.empire_picker_close, border_radius=5)
+        pygame.draw.rect(screen, config.LANE_HIGHLIGHT, self.empire_picker_close, 1, border_radius=5)
+        label = font.render("DONE", True, config.TEXT)
+        screen.blit(label, label.get_rect(center=self.empire_picker_close.center))
+
     def handle_event(self, event: pygame.event.Event) -> None:
         if self.page == "controls":
             self._handle_controls_event(event)
@@ -427,6 +570,10 @@ class MainMenu:
             self._handle_saves_event(event)
             return
 
+        self.refresh_galaxy_roster()
+        if self.empire_picker:
+            self._handle_empire_picker(event)
+            return
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_UP, pygame.K_w):
                 self.selected = (self.selected - 1) % len(self.settings)
@@ -434,10 +581,14 @@ class MainMenu:
                 self.selected = (self.selected + 1) % len(self.settings)
             elif event.key in (pygame.K_LEFT, pygame.K_a):
                 self.settings[self.selected].adjust(-1)
+                self.refresh_galaxy_roster()
             elif event.key in (pygame.K_RIGHT, pygame.K_d):
                 self.settings[self.selected].adjust(1)
+                self.refresh_galaxy_roster()
             elif event.key == pygame.K_l:
                 self.open_saves()
+            elif event.key == pygame.K_SPACE and self.settings[self.selected] is self.empire_setting:
+                self._open_empire_picker()
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
                 self.start_requested = True
 
@@ -456,10 +607,13 @@ class MainMenu:
                 if rect.collidepoint(event.pos):
                     self.selected = index
                     self.settings[index].adjust(direction)
+                    self.refresh_galaxy_roster()
                     return
             for index, rect in enumerate(self._row_rects()):
                 if rect.collidepoint(event.pos):
                     self.selected = index
+                    if self.settings[index] is self.empire_setting:
+                        self._open_empire_picker()
                     return
 
     def _handle_saves_event(self, event: pygame.event.Event) -> None:
@@ -555,7 +709,7 @@ class MainMenu:
         band_width = min(640, sw - 80)
         left = sw // 2 - band_width // 2
         top = int(sh * 0.275)
-        row_height = 48
+        row_height = min(48, max(24, (int(sh * 0.78) - 34 - top) // len(self.settings)))
         return [
             pygame.Rect(left, top + i * row_height, band_width, row_height)
             for i in range(len(self.settings))
@@ -573,7 +727,10 @@ class MainMenu:
             elif self.confirm_delete_visible:
                 self._draw_delete_confirmation(screen)
         else:
+            self.refresh_galaxy_roster()
             self._draw_main_page(screen)
+            if self.empire_picker:
+                self._draw_empire_picker(screen)
         pygame.display.flip()
 
     def _draw_backdrop(self, screen: pygame.Surface) -> None:
@@ -635,7 +792,12 @@ class MainMenu:
             label_surface = label_font.render(setting.label, True, config.TEXT if active else config.MUTED_TEXT)
             screen.blit(label_surface, label_surface.get_rect(midleft=(rect.x + 16, rect.centery)))
 
-            value_surface = label_font.render(setting.display(), True, config.SELECTION_COLOR if active else config.TEXT)
+            display = setting.display()
+            value_width = rect.right - 120 - label_surface.get_width() - rect.x - (65 if hasattr(setting, "color") else 25)
+            if label_font.size(display)[0] > value_width:
+                while len(display) > 3 and label_font.size(display)[0] > value_width:
+                    display = display[:-4] + "..."
+            value_surface = label_font.render(display, True, config.SELECTION_COLOR if active else config.TEXT)
             value_rect = value_surface.get_rect(midright=(rect.right - 120, rect.centery))
             screen.blit(value_surface, value_rect)
 
@@ -644,6 +806,10 @@ class MainMenu:
                 pygame.draw.rect(screen, setting.color, swatch_rect, border_radius=4)
                 pygame.draw.rect(screen, config.LANE_HIGHLIGHT, swatch_rect, 2, border_radius=4)
 
+            if getattr(setting, "fixed_value", None) is not None:
+                fixed = small_font.render("FIXED", True, config.MUTED_TEXT)
+                screen.blit(fixed, fixed.get_rect(midright=(rect.right - 14, rect.centery)))
+                continue
             for direction, offset in ((-1, 100), (1, 56)):
                 arrow_char = "<" if direction < 0 else ">"
                 arrow_surface = label_font.render(arrow_char, True, config.TEXT if active else config.MUTED_TEXT)
@@ -685,11 +851,11 @@ class MainMenu:
         controls_surface = label_font.render("CONTROLS & HELP", True, config.TEXT)
         screen.blit(controls_surface, controls_surface.get_rect(center=self._controls_rect.center))
 
-        if self.error_message:
-            error = small_font.render(self.error_message[:100], True, (240, 115, 115))
+        if self.error_message or self._roster_error:
+            error = small_font.render((self.error_message or self._roster_error)[:100], True, (240, 115, 115))
             screen.blit(error, error.get_rect(center=(sw // 2, int(sh * 0.955))))
         elif self.galaxy_file is not None:
-            note = small_font.render("Saved maps use their own stars; empire count is selected above", True, config.MUTED_TEXT)
+            note = small_font.render("Custom maps use their saved roster. Click Your empire to choose.", True, config.MUTED_TEXT)
             screen.blit(note, note.get_rect(center=(sw // 2, int(sh * 0.955))))
 
         hints = "Up/Down: choose   Left/Right: adjust   Enter: start   L: load game   ESC: quit"

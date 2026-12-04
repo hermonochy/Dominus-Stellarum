@@ -72,7 +72,7 @@ python3 main.py
 
 ## How to play
 
-You begin with a home system and a fleet. Systems under your control produce ships over time. Expand into neutral territory, reinforce vulnerable borders, and attack rival empires. Fleets travel along the hyperlanes shown on the map, so controlling routes and chokepoints is key. The objective is simple: to become the **last empire controlling the galaxy**. Victory is awarded when one empire controls every system; AI empires can win too.
+You begin with a home system and a fleet. Systems under your control produce ships over time. Expand into neutral territory, reinforce vulnerable borders, and attack rival empires. Fleets travel along the hyperlanes shown on the map, so controlling routes and chokepoints is key. The objective is simple: to become the **last empire standing**. Victory is awarded when only one empire remains; AI empires can win too.
 
 #### Controls
 
@@ -146,7 +146,16 @@ Gathering points persist even if the system changes hands — place one deep in 
 
 #### Nuclear Warfare
 
-Arm nuclear targeting with N, then right-click an enemy system to launch. The missile destroys all ships in its blast radius and damages nearby system production. Both launcher and victim suffer citizen morale penalties—use carefully to avoid triggering rebellions.
+Arm nuclear targeting with N, then right-click a target system to launch. The missile destroys all ships in its blast radius and damages nearby system production. Both launcher and victim suffer citizen morale penalties—use carefully to avoid triggering rebellions. AI launch decisions account for expected enemy damage, friendly collateral, their own losses, and flagship safety. 
+
+#### Diplomacy and Alliances
+
+Every pair of empires has a symmetrical relationship from -100 to +100. Negative values mean hostility, zero is neutrality, positive values mean friendliness, and a formally agreed relationship above +90 represents an alliance. Military and territorial losses cause proportional diplomatic damage. Neutral and friendly empires do not automatically attack each other; but deliberate invasions or unauthorised military transit initiate hostilities.
+
+- Open an empire's dossier from the Galactic Powers panel and choose **Diplomacy** to inspect its relationships, active alliances and pending requests.
+- Use **Request Alliance** to propose cooperation against a stronger shared enemy. Both empires must be hostile toward the enemy and geographically able to fight it. AI requests can be accepted or declined through the notification panel.
+- Multiple empires can cooperate in a coalition against the same dominant enemy, with each agreement requiring mutual consent. They retain independent fleets and cannot cross one another's territory without breaking their alliance.
+- Alliances dissolve when their enemy is defeated or sufficiently weakened. Temporary loss of a shared frontier has a grace period of 30 simulation seconds. Former allies return to friendly relations, but only one empire can ultimately win.
 
 #### Revolts and Betrayals
 
@@ -176,13 +185,16 @@ The editor allows you to:
 - **Create systems:** Place, move, and delete star systems.
 - **Edit systems:** Assign custom names and production values. Unspecified values use defaults.
 - **Create hyperlanes:** Connect systems with hyperlanes. Hyperlanes cannot cross or overlap.
-- **Set empire starting positions:** Assign a starting system to any predefined empire. Empires without assigned starts receive automatically generated starting positions.
+- **Manage empires:** Click the empire name in the sidebar to open the scrollable **Manage Empires** window. Add a custom empire or copy any default template, edit existing empires, and remove those you do not want. Edits apply only to this galaxy.
+- **Edit personalities and colours:** On the Profile tab, click a field, type its new value and press Enter. Colours use six-digit hexadecimal RGB values (for example `70AAFF`), with a colour preview. All nine personality attributes can be edited independently.
+- **Set initial diplomacy:** The Initial Diplomacy tab edits symmetric starting relationships with every other empire. Values range from -100 to +90; alliances above +90 must be negotiated in-game. 
+- **Set empire starting positions:** Select an empire and choose the Empire Start tool, then click a star. Clear an assigned start or use Place Empire Starts to distribute unassigned empires automatically. Removing an empire clears its start and all relationship entries involving it. Each empire needs a distinct starting system.
 - **Generate random galaxies:** Click **GENERATE RANDOM GALAXY**, enter the number of spiral arms and star systems, and generate a galaxy using the same generator as the main game.
 - **Save and load galaxies:** Save your creations as human-readable `.galaxy` files and reopen them for further editing.
 
 When the hyperlane tool is selected, hyperlanes become thicker and brighter for easier editing.
 
-Use the mouse wheel to zoom and middle-click drag to pan around the galaxy.
+Use the mouse wheel to zoom over the map, scroll the sidebar or empire lists, and middle-click drag to pan around the galaxy. Generating a new star layout retains the current empire roster and replaces its starting positions.
 
 #### Playing Custom Galaxies
 
@@ -190,14 +202,13 @@ Use the mouse wheel to zoom and middle-click drag to pan around the galaxy.
 2. Save it.
 3. Launch the game using `python main.py`.
 4. Select your saved galaxy from the **Galaxy Map** setting in the main menu.
-5. Choose how many empires will participate and start the game.
+5. Click **Your empire** to open the scrollable selection list, choose a faction from that galaxy and start the game. The custom galaxy determines the star and empire counts; all empires in its roster participate. Random galaxies still use the default empire templates and allow a configurable empire count.
 
-Empire starting positions are associated with specific empires, regardless of the number of empires selected for the game.
+Custom galaxy files use the `galaxy` format. They store every empire's stable ID, name, RGB colour, starting missiles and happiness, personality profile, initial relationships and assigned start, so the file can be shared without any additional definition files. 
+
+Custom empire identities and source galaxy definitions are also preserved in normal campaign saves. The game editor edits initial layouts, not campaign saves; it does not place arbitrary fleets or pre-owned regions.
 
 ## Future Work
 
-- Alliances
 - Storyline
-- Power boosts
 - Better balance
-- Different empire personalities

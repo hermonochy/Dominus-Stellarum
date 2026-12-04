@@ -7,6 +7,7 @@ if __name__ == "__main__" and not __package__:
     __package__ = "game"
 
 import math
+import json
 import random
 import shlex
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ import pygame
 
 from . import config
 from .models import StarSystem
+from .empire_roster import EmpireRoster, EmpireSpec, default_spec
 
 GALAXY_DIRECTORY = Path(__file__).resolve().parent.parent / "galaxies"
 DEFAULT_PRODUCTION = (config.PRODUCTION_MIN + config.PRODUCTION_MAX) / 2
@@ -141,7 +143,26 @@ class GalaxyLayout:
     systems: list[SystemSpec] = field(default_factory=list)
     edges: set[tuple[int, int]] = field(default_factory=set)
     starts: dict[int, int] = field(default_factory=dict)
+    roster: EmpireRoster | None = None
     _name_cache: tuple[tuple[tuple[int, str], ...], dict[int, str]] | None = field(default=None, init=False, repr=False)
+
+    def empire_ids(self):
+        return list(self.roster.empires) if self.roster is not None else list(range(len(config.EMPIRES)))
+
+    def empire_spec(self, eid):
+        return self.roster.empires[eid] if self.roster is not None else default_spec(eid)
+
+    def remove_empire(self, eid):
+        self.roster.remove(eid)
+        self.starts.pop(eid, None)
+
+    def selected_empires(self, count, player):
+        if self.roster is None:
+            return active_empire_indices(count, player)
+        ids = self.empire_ids()
+        if player not in ids:
+            raise ValueError("Choose an empire present in this galaxy")
+        return ids
 
     def validate(self, playable: bool = False, empire_indices: list[int] | None = None) -> None:
         ids = [system.id for system in self.systems]
@@ -165,14 +186,23 @@ class GalaxyLayout:
         for first, second in self.edges:
             if self.lane_crosses(first, second, positions=positions, ignore=(first, second), candidate_edges=lane_index.nearby(first, second)):
                 raise ValueError(f"Hyperlane {first} - {second} overlaps another hyperlane")
+        if self.roster is not None:
+            self.roster.validate()
+        empire_ids = set(self.empire_ids())
         for empire, sid in self.starts.items():
-            if empire not in range(len(config.EMPIRES)) or sid not in known:
+            if empire not in empire_ids or sid not in known:
                 raise ValueError("Empire start points must reference valid empires and systems")
         if len(set(self.starts.values())) != len(self.starts):
             raise ValueError("Each empire must have a different starting system")
         if playable:
             if not self.systems:
                 raise ValueError("A playable galaxy needs at least one system")
+            if self.roster is not None and not empire_ids:
+                raise ValueError("A playable galaxy needs at least one empire")
+            if self.roster is not None and len(empire_ids) > len(self.systems):
+                raise ValueError("Not enough systems for the galaxy's empire roster")
+            if empire_indices is not None and (not set(empire_indices) <= empire_ids):
+                raise ValueError("Unknown empire selected")
             if empire_indices is not None and len(empire_indices) > len(self.systems):
                 raise ValueError("Not enough systems for the selected number of empires")
 
@@ -270,33 +300,30 @@ def resolve_empire_starts(layout: GalaxyLayout, empire_indices: list[int]) -> di
     layout.validate(playable=True, empire_indices=empire_indices)
     if len(empire_indices) != len(set(empire_indices)):
         raise ValueError("Empire selection must not contain duplicates")
-    if any(index not in range(len(config.EMPIRES)) for index in empire_indices):
+    if not set(empire_indices) <= set(layout.empire_ids()):
         raise ValueError("Unknown empire selected")
     systems = {system.id: system for system in layout.systems}
     result = {index: layout.starts[index] for index in empire_indices if index in layout.starts}
     occupied = set(result.values())
     center_x = sum(system.x for system in layout.systems) / len(layout.systems)
     center_y = sum(system.y for system in layout.systems) / len(layout.systems)
+    center_distances = {system.id: (system.x - center_x) ** 2 + (system.y - center_y) ** 2 for system in layout.systems}
+    candidates = {sid: system for sid, system in systems.items() if sid not in occupied}
+    separations = {sid: min(((system.x - systems[start].x) ** 2 + (system.y - systems[start].y) ** 2 for start in occupied), default=float("inf")) for sid, system in candidates.items()}
     for empire in empire_indices:
         if empire in result:
             continue
-        candidates = [system for system in layout.systems if system.id not in occupied]
         if not candidates:
             raise ValueError("Not enough unused starting systems")
-
-        def score(system: SystemSpec) -> tuple[float, float, int]:
-            distance_center = (system.x - center_x) ** 2 + (system.y - center_y) ** 2
-            if not occupied:
-                return (distance_center, 0.0, -system.id)
-            separation = min(
-                (system.x - systems[sid].x) ** 2 + (system.y - systems[sid].y) ** 2
-                for sid in occupied
-            )
-            return (separation, distance_center, -system.id)
-
-        selected = max(candidates, key=score)
-        result[empire] = selected.id
-        occupied.add(selected.id)
+        if occupied:
+            selected_id = max(candidates, key=lambda sid: (separations[sid], center_distances[sid], -sid))
+        else:
+            selected_id = max(candidates, key=lambda sid: (center_distances[sid], -sid))
+        selected = candidates.pop(selected_id)
+        result[empire] = selected_id
+        occupied.add(selected_id)
+        for sid, system in candidates.items():
+            separations[sid] = min(separations[sid], (system.x - selected.x) ** 2 + (system.y - selected.y) ** 2)
     return result
 
 
@@ -304,7 +331,15 @@ def save_galaxy(layout: GalaxyLayout, path: str | Path) -> Path:
     layout.validate()
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["galaxy 1", ""]
+    roster = layout.roster if layout.roster is not None else EmpireRoster.defaults(sorted(layout.starts) if layout.starts else range(min(len(config.EMPIRES), len(layout.systems))))
+    lines = ["galaxy 2", "", f"next_empire_id {roster.next_id}"]
+    for spec in roster.empires.values():
+        lines.append("empire " + shlex.quote(json.dumps(spec.snapshot(), ensure_ascii=False, separators=(",", ":"))))
+    for a in roster.empires:
+        for b in roster.empires:
+            if a < b:
+                lines.append(f"relation {a} {b} {roster.relationship(a, b)!r}")
+    lines.append("")
     for system in sorted(layout.systems, key=lambda item: item.id):
         lines.append(f"system {system.id} {system.x:g} {system.y:g}")
         if system.name.strip():
@@ -317,7 +352,7 @@ def save_galaxy(layout: GalaxyLayout, path: str | Path) -> Path:
     if layout.edges:
         lines.append("")
     for empire, sid in sorted(layout.starts.items()):
-        lines.append(f"start {shlex.quote(config.EMPIRES[empire][0])} {sid}")
+        lines.append(f"start {empire} {sid}")
     destination.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     return destination
 
@@ -327,6 +362,8 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
     layout = GalaxyLayout()
     current: SystemSpec | None = None
     seen_header = False
+    version = None
+    pending_relations = {}
     for line_number, raw in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
@@ -335,8 +372,25 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
             if not parts:
                 continue
             kind, *args = parts
-            if kind == "galaxy" and args == ["1"] and not seen_header:
+            if kind == "galaxy" and args in (["1"], ["2"]) and not seen_header:
                 seen_header = True
+                version = int(args[0])
+            elif kind == "next_empire_id" and version == 2 and len(args) == 1 and layout.roster is None:
+                layout.roster = EmpireRoster(next_id=int(args[0]))
+                current = None
+            elif kind == "empire" and version == 2 and len(args) == 1 and layout.roster is not None:
+                spec = EmpireSpec.restore(json.loads(args[0]))
+                if spec.id in layout.roster.empires:
+                    raise ValueError("Duplicate empire ID")
+                layout.roster.empires[spec.id] = spec
+                current = None
+            elif kind == "relation" and version == 2 and len(args) == 3 and layout.roster is not None:
+                a, b = int(args[0]), int(args[1])
+                pair = tuple(sorted((a, b)))
+                if pair in pending_relations:
+                    raise ValueError("Duplicate diplomatic relationship")
+                pending_relations[pair] = float(args[2])
+                current = None
             elif kind == "empires" and len(args) == 1:
                 int(args[0])
                 current = None
@@ -354,11 +408,13 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
                 layout.edges.add(tuple(sorted((first, second))))
                 current = None
             elif kind == "start" and len(args) == 2:
-                if args[0].isdigit():
+                if version == 2:
+                    empire = int(args[0])
+                elif args[0].isdigit():
                     empire = int(args[0]) - 1
                 else:
                     empire = next((index for index, entry in enumerate(config.EMPIRES) if entry[0] == args[0]), -1)
-                if empire not in range(len(config.EMPIRES)):
+                if version == 1 and empire not in range(len(config.EMPIRES)):
                     raise ValueError(f"Unknown empire {args[0]}")
                 if empire in layout.starts:
                     raise ValueError(f"Empire {args[0]} has two starts")
@@ -366,10 +422,17 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
                 current = None
             else:
                 raise ValueError(f"Unknown or malformed directive: {kind}")
-        except (ValueError, IndexError) as exc:
+        except (ValueError, IndexError, KeyError, TypeError) as exc:
             raise ValueError(f"{source.name}:{line_number}: {exc}") from exc
     if not seen_header:
-        raise ValueError("Invalid galaxy file: expected 'galaxy 1'")
+        raise ValueError("Invalid galaxy file: expected 'galaxy 1' or 'galaxy 2'")
+    if version == 2 and layout.roster is None:
+        raise ValueError("Galaxy file is missing its empire roster")
+    if version == 2:
+        for (a, b), value in pending_relations.items():
+            layout.roster.set_relationship(a, b, value)
+    if version == 1:
+        layout.roster = EmpireRoster.defaults(sorted(layout.starts) if layout.starts else range(min(len(config.EMPIRES), len(layout.systems))))
     layout.validate()
     return layout
 

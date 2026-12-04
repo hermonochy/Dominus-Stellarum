@@ -36,6 +36,8 @@ class Renderer:
         self._tooltip_label_font = None
         self._empire_row_rects: list[tuple[pygame.Rect, object]] = []
         self._empire_row_hit_width = 540
+        self.empire_scroll = 0
+        self._empire_scroll_limit = 0
         self._reachable_galaxy: Galaxy | None = None
         self._reachable_counts: dict[int, int] = {}
         self.popup = EmpirePopup()
@@ -63,7 +65,6 @@ class Renderer:
         self.tiny_font = pygame.font.Font(None, font_size[2])
         self.huge_font = pygame.font.Font(None, font_size[3])
         self._missile_label = self.tiny_font.render("NUCLEAR", True, (255, 170, 125))
-        self._abort_label = self.small_font.render("STRIKE ABORTED", True, (255, 185, 125))
         self._missile_label_bg = pygame.Surface((self._missile_label.get_width() + 8, self._missile_label.get_height() + 6), pygame.SRCALPHA)
         self._missile_label_bg.fill((20, 7, 8, 205))
         self._ship_font_cache.clear()
@@ -159,7 +160,7 @@ class Renderer:
     def _update_shake_state(self, galaxy, dt: float) -> None:
         fresh = [
             explosion for explosion in galaxy.explosions
-            if not explosion.aborted and explosion.age < dt * 2.0 + 0.001
+            if explosion.age < dt * 2.0 + 0.001
         ]
         if fresh:
             self.trigger_shake()
@@ -176,6 +177,9 @@ class Renderer:
             int(math.sin(ticks * 0.07) * magnitude),
             int(math.sin(ticks * 0.09) * magnitude),
         )
+
+    def scroll_empires(self, amount):
+        self.empire_scroll = max(0, min(self._empire_scroll_limit, self.empire_scroll + amount))
 
     def empire_at(self, pos):
         for rect, empire in self._empire_row_rects:
@@ -308,13 +312,6 @@ class Renderer:
             sy = int(explosion.pos.y * zoom + offset_y)
             peak = max(4, int(explosion.peak_radius * zoom))
             if sx < -peak - 48 or sx > sw + peak + 48 or sy < -peak - 48 or sy > sh + peak + 48:
-                continue
-            if explosion.aborted:
-                radius = max(8, min(40, int(peak * (0.5 + progress))))
-                pygame.draw.circle(self.screen, (255, 185, 125), (sx, sy), radius, 2)
-                pygame.draw.line(self.screen, (255, 185, 125), (sx - radius // 2, sy - radius // 2), (sx + radius // 2, sy + radius // 2), 2)
-                pygame.draw.line(self.screen, (255, 185, 125), (sx - radius // 2, sy + radius // 2), (sx + radius // 2, sy - radius // 2), 2)
-                self.screen.blit(self._abort_label, self._abort_label.get_rect(midbottom=(sx, sy - radius - 3)))
                 continue
             seed = explosion.pos.x * 0.013 + explosion.pos.y * 0.017
             self._draw_nuclear_blast((sx, sy), peak, progress, explosion.age, seed, zoom)
@@ -1110,7 +1107,7 @@ class Renderer:
         available = bar_height - pad_top - pad_bottom
 
         empire_count = sum(1 for empire in galaxy.empires if empire.alive)
-        empire_row_h = max(8, available // (empire_count + 1))
+        empire_row_h = max(16, available // (empire_count + 1))
 
         if self._bottom_font_key != (empire_row_h, empire_count):
             self._bottom_font_key = (empire_row_h, empire_count)
@@ -1134,14 +1131,20 @@ class Renderer:
             reverse=True,
         )
 
-        heading = title_font.render("GALACTIC POWERS", True, config.TEXT)
-        self.screen.blit(heading, heading.get_rect(midleft=(left_margin, cursor_y)))
+        available_rows = max(1, (self.screen.get_height() - cursor_y - 4) // row_height - 1)
+        self._empire_scroll_limit = max(0, len(ranked) - available_rows)
+        self.scroll_empires(0)
+        heading_text = "GALACTIC POWERS"
+        if self._empire_scroll_limit:
+            heading_text += f"   {self.empire_scroll + 1}-{min(len(ranked), self.empire_scroll + available_rows)} of {len(ranked)} | Scroll for more"
+        heading = title_font.render(heading_text, True, config.TEXT)
+        self.screen.blit(heading, heading.get_rect(topleft=(left_margin, cursor_y)))
         cursor_y += row_height
 
         self._empire_row_rects = []
         hit_width = min(self._empire_row_hit_width, self.screen.get_width() - left_margin - 36)
 
-        for rank, empire in enumerate(ranked, start=1):
+        for rank, empire in enumerate(ranked[self.empire_scroll:self.empire_scroll + available_rows], start=self.empire_scroll + 1):
             systems = counts.get(empire.id, 0)
             ships = int(galaxy.empire_ship_count(empire.id))
             color = empire.color
@@ -1149,9 +1152,15 @@ class Renderer:
             if empire.command_lockout > 0.0:
                 marker += " DISABLED"
             autopilot_tag = " [AUTO]" if empire.is_player and galaxy.autopilot else ""
-            text = f"{rank}. {empire.name} [{marker}]{autopilot_tag}  {systems} sys  {ships} ships"
-            surface = row_font.render(text, True, color)
-            self.screen.blit(surface, surface.get_rect(midleft=(left_margin, cursor_y)))
+            prefix = f"{rank}. "
+            suffix = f" [{marker}]{autopilot_tag}  {systems} sys  {ships} ships"
+            name = empire.name
+            max_name_width = max(18, hit_width - row_font.size(prefix + suffix)[0])
+            while len(name) > 3 and row_font.size(name)[0] > max_name_width:
+                name = name[:-4] + "..."
+            text = prefix + name + suffix
+            surface = row_font.render(text, True, color if sum(color) >= 130 else config.COMMAND_DARK_EMPIRE_MARKER_COLOR)
+            self.screen.blit(surface, surface.get_rect(midleft=(left_margin, cursor_y + row_height // 2)))
             row_rect = pygame.Rect(left_margin, cursor_y, hit_width, row_height)
             self._empire_row_rects.append((row_rect, empire))
             cursor_y += row_height

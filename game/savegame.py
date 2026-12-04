@@ -9,6 +9,7 @@ import pygame
 
 from . import config
 from .galaxy import Galaxy
+from .empire_roster import EmpireRoster
 from .galaxy_generation import GalaxyLayout, SystemSpec
 from .models import CombatImpact, Empire, Explosion, Fleet, StarSystem, CommandShip
 
@@ -214,6 +215,7 @@ def save_game(
             ],
             "edges": sorted(galaxy.layout.edges),
             "starts": galaxy.layout.starts,
+            "roster": None if galaxy.layout.roster is None else galaxy.layout.roster.snapshot(),
         },
         "edges": sorted(galaxy.edges),
         "command_ai_relocation_cooldowns": galaxy.command.ai_relocation_cooldowns,
@@ -274,6 +276,7 @@ def save_game(
             "command_losses": empire.command_losses,
             "escorts": empire.escorts,
             "personality": dict(empire.personality),
+            "definition_id": empire.definition_id,
         })
 
     for system in galaxy.systems:
@@ -326,7 +329,6 @@ def save_game(
             "age": explosion.age,
             "max_age": explosion.max_age,
             "peak_radius": explosion.peak_radius,
-            "aborted": explosion.aborted,
         })
 
     for index, impact in enumerate(galaxy.combat_impacts):
@@ -367,7 +369,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     if (
         not active_empire_indices
         or len(active_empire_indices) != len(set(active_empire_indices))
-        or any(index not in range(len(config.EMPIRES)) for index in active_empire_indices)
+        or any(type(index) is not int or index < 0 for index in active_empire_indices)
         or player_id not in range(len(active_empire_indices))
     ):
         raise ValueError("Save file contains invalid player empire data")
@@ -392,7 +394,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         edges.add((first, second))
 
     runtime_layout = GalaxyLayout(specs, edges)
-    runtime_layout.validate(playable=True, empire_indices=active_empire_indices)
+    runtime_layout.validate(playable=True)
 
     layout_data = state.get("source_layout")
     saved_layout = None
@@ -400,7 +402,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         layout_specs = [SystemSpec(int(sid), float(x), float(y), str(name), production) for sid, x, y, name, production in layout_data["systems"]]
         layout_edges = {tuple(sorted((int(first), int(second)))) for first, second in layout_data["edges"]}
         layout_starts = {int(key): int(value) for key, value in layout_data["starts"].items()}
-        saved_layout = GalaxyLayout(layout_specs, layout_edges, layout_starts)
+        roster_data = layout_data.get("roster")
+        saved_layout = GalaxyLayout(layout_specs, layout_edges, layout_starts, EmpireRoster.restore(roster_data) if roster_data is not None else None)
         saved_layout.validate()
 
     config.EMPIRE_COUNT = len(active_empire_indices)
@@ -408,7 +411,12 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     config.PLAYER_ID = player_id
 
     dummy_starts = {empire: system_id for empire, system_id in zip(active_empire_indices, sorted(systems_by_id))}
-    construction_layout = GalaxyLayout(specs, edges, dummy_starts)
+    roster = saved_layout.roster if saved_layout is not None else None
+    if roster is not None and set(active_empire_indices) != set(roster.empires):
+        raise ValueError("Save file empire roster does not match its starting empires")
+    if roster is None and any(index >= len(config.EMPIRES) for index in active_empire_indices):
+        raise ValueError("Save file is missing custom empire definitions")
+    construction_layout = GalaxyLayout(specs, edges, dummy_starts, roster)
     galaxy = Galaxy(layout=construction_layout)
     galaxy.layout = saved_layout
     galaxy.empire_count = int(state["empire_count"])
@@ -447,6 +455,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             command_losses=int(entry["command_losses"]),
             escorts=float(entry["escorts"]),
             personality=entry.get("personality", {}),
+            definition_id=entry.get("definition_id", active_empire_indices[entry["id"]] if entry["id"] < len(active_empire_indices) else None),
         )
         for _, entry in empire_entries
     ]
@@ -536,15 +545,15 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             age=float(entry["age"]),
             max_age=float(entry["max_age"]),
             peak_radius=float(entry["peak_radius"]),
-            aborted=bool(entry.get("aborted", False)),
         )
         for _, entry in sorted(snapshot["explosions"], key=lambda item: item[0])
+        if not entry.get("aborted", False)
     ]
     galaxy.path_cache = {}
     galaxy._ship_count_cache = None
     galaxy.spatial_grid = {}
     galaxy._build_spatial_grid()
-    galaxy.diplomacy.restore(state.get("diplomacy"), active_empire_indices)
+    galaxy.diplomacy.restore(state.get("diplomacy"), active_empire_indices, roster)
     config.PLAYER_ID = player_id
     galaxy.alliances.restore(state.get("alliances"))
     return galaxy

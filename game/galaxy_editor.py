@@ -5,6 +5,7 @@ from pathlib import Path
 import pygame
 
 from . import config
+from .empire_roster import EmpireRoster
 from .galaxy_generation import GALAXY_DIRECTORY, GalaxyLayout, SystemSpec, generate_random_galaxy, load_galaxy, resolve_empire_starts, save_galaxy
 
 
@@ -17,11 +18,26 @@ class GalaxyEditor:
         self.screen = pygame.display.set_mode((1360, 820), pygame.RESIZABLE)
         self.clock = pygame.time.Clock()
         self.running = True
-        self.layout = GalaxyLayout()
+        self.layout = GalaxyLayout(roster=EmpireRoster.defaults())
         self.filename = "custom.galaxy"
         self.active_path: Path | None = None
         self.mode = "select"
         self.empire_index = 0
+        self.empire_manager = False
+        self.sidebar_scroll = 0
+        self.empire_tab = "profile"
+        self.empire_scroll = 0
+        self.relation_scroll = 0
+        self.template_scroll = 0
+        self.empire_focus = None
+        self.empire_edit_text = ""
+        self.empire_replace_text = False
+        self.empire_error = ""
+        self.empire_remove_confirm = None
+        self.empire_hits = []
+        self.empire_fields = {}
+        self.empire_list_rect = pygame.Rect(0, 0, 0, 0)
+        self.empire_detail_rect = pygame.Rect(0, 0, 0, 0)
         self.generate_dialog = False
         self.generate_values = {"arms": str(config.GALAXY_ARM_COUNT), "systems": str(config.STAR_COUNT)}
         self.generate_focus = "systems"
@@ -95,7 +111,9 @@ class GalaxyEditor:
         self._status(f"Selected {self.filename}. Choose LOAD to open it.")
 
     def _assign_missing_starts(self) -> int:
-        indices = list(range(min(len(config.EMPIRES), len(self.layout.systems))))
+        indices = self.layout.empire_ids()
+        if len(indices) > len(self.layout.systems):
+            raise ValueError("Add more systems or remove empires before placing starts.")
         missing = [index for index in indices if index not in self.layout.starts]
         if not missing:
             return 0
@@ -127,7 +145,8 @@ class GalaxyEditor:
         self._commit_production()
         placed = 0
         try:
-            placed = self._assign_missing_starts()
+            if len(self.layout.empire_ids()) <= len(self.layout.systems):
+                placed = self._assign_missing_starts()
             destination = self._path()
             save_galaxy(self.layout, destination)
         except (OSError, ValueError) as exc:
@@ -148,6 +167,7 @@ class GalaxyEditor:
             self._status(str(exc), True)
             return
         self.layout = layout
+        self._normalize_empire_selection()
         self.active_path = source
         self.filename = source.name
         self.selected_id = None
@@ -162,7 +182,13 @@ class GalaxyEditor:
     def _generate(self, star_count: int, arm_count: int) -> None:
         self._commit_production()
         try:
+            roster = self.layout.roster
             self.layout = generate_random_galaxy(star_count=star_count, arm_count=arm_count)
+            self.layout.roster = roster
+            self.layout.starts = {eid: sid for eid, sid in self.layout.starts.items() if eid in roster.empires}
+            if len(roster.empires) <= len(self.layout.systems):
+                self._assign_missing_starts()
+            self._normalize_empire_selection()
         except ValueError as exc:
             self._status(str(exc), True)
             return
@@ -173,10 +199,11 @@ class GalaxyEditor:
         self._mark_dirty()
         self._sync_fields()
         self._fit_view()
-        self._status(f"Generated {len(self.layout.systems)} systems across {arm_count} arms. You can now edit it.")
+        self._status(f"Generated {len(self.layout.systems)} systems. Existing empire definitions retained." if len(self.layout.empire_ids()) <= len(self.layout.systems) else "Galaxy generated. Remove empires or add systems before playing.")
 
     def _new(self) -> None:
-        self.layout = GalaxyLayout()
+        self.layout = GalaxyLayout(roster=EmpireRoster.defaults())
+        self._normalize_empire_selection()
         self.selected_id = None
         self.lane_origin = None
         self.active_path = None
@@ -302,11 +329,14 @@ class GalaxyEditor:
             else:
                 self.lane_origin = None
         elif self.mode == "start" and hit is not None:
+            if self.empire_index not in self.layout.roster.empires:
+                self._status("Add an empire first.", True)
+                return
             self._select(hit.id)
             self.layout.starts = {empire: sid for empire, sid in self.layout.starts.items() if sid != hit.id or empire == self.empire_index}
             self.layout.starts[self.empire_index] = hit.id
             self._mark_dirty()
-            self._status(f"{config.EMPIRES[self.empire_index][0]} starts at {self.layout.system_name(hit)}.")
+            self._status(f"{self.layout.empire_spec(self.empire_index).name} starts at {self.layout.system_name(hit)}.")
         elif self.mode == "delete" and hit is not None:
             self._select(hit.id)
             self._delete_selected()
@@ -331,17 +361,30 @@ class GalaxyEditor:
             self._browse(-1)
         elif action == "next_file":
             self._browse(1)
-        elif action == "prev_empire":
-            self.empire_index = (self.empire_index - 1) % len(config.EMPIRES)
-        elif action == "next_empire":
-            self.empire_index = (self.empire_index + 1) % len(config.EMPIRES)
+        elif action in ("prev_empire", "next_empire"):
+            ids = self.layout.empire_ids()
+            if ids:
+                self._normalize_empire_selection()
+                self.empire_index = ids[(ids.index(self.empire_index) + (1 if action == "next_empire" else -1)) % len(ids)]
+        elif action == "manage_empires":
+            self._commit_production()
+            self.focus = None
+            self._normalize_empire_selection()
+            self.empire_manager = True
+            self.empire_tab = "profile"
+            self.empire_error = ""
+            self.empire_focus = None
+            self.empire_remove_confirm = None
+            self.empire_scroll = max(0, self.layout.empire_ids().index(self.empire_index) - 3) if self.empire_index is not None else 0
         elif action == "clear_start":
+            if self.empire_index is None:
+                return
             if self.empire_index in self.layout.starts:
                 del self.layout.starts[self.empire_index]
                 self._mark_dirty()
-                self._status(f"{config.EMPIRES[self.empire_index][0]} start cleared.")
+                self._status(f"{self.layout.empire_spec(self.empire_index).name} start cleared.")
             else:
-                self._status(f"{config.EMPIRES[self.empire_index][0]} has no start assigned.")
+                self._status(f"{self.layout.empire_spec(self.empire_index).name} has no start assigned.")
         elif action == "place_starts":
             self._place_starts()
         elif action == "remove":
@@ -451,6 +494,8 @@ class GalaxyEditor:
             self.running = False
         elif event.type == pygame.VIDEORESIZE:
             self.screen = pygame.display.set_mode((max(900, event.w), max(620, event.h)), pygame.RESIZABLE)
+        elif self.empire_manager:
+            self._handle_empire_manager(event)
         elif self.generate_dialog:
             self._handle_generate_dialog(event)
         elif event.type == pygame.KEYDOWN:
@@ -475,6 +520,8 @@ class GalaxyEditor:
             pos = pygame.mouse.get_pos()
             if self.canvas.collidepoint(pos):
                 self._zoom_at(pos, 1.15 ** event.y)
+            elif pos[0] >= self.sidebar_x:
+                self.sidebar_scroll = max(0, min(max(0, 850 - self.screen.get_height()), self.sidebar_scroll - event.y * 48))
         elif event.type == pygame.MOUSEBUTTONDOWN:
             if event.button == 2 or (event.button == 3 and self.canvas.collidepoint(event.pos)):
                 self.panning = True
@@ -560,67 +607,285 @@ class GalaxyEditor:
         if self.mode == "lane" and self.lane_origin in positions:
             pygame.draw.line(self.screen, config.SELECTION_COLOR, positions[self.lane_origin], pygame.mouse.get_pos(), 2)
         show_all_labels = self.zoom > 0.70
+        starts_by_system = {sid: eid for eid, sid in self.layout.starts.items()}
         for system in self.layout.systems:
             px, py = positions[system.id]
             if not canvas.inflate(30, 30).collidepoint((px, py)):
                 continue
-            starts = [eid for eid, sid in self.layout.starts.items() if sid == system.id]
-            if starts:
-                color = config.EMPIRES[starts[0]][1]
+            starting_empire = starts_by_system.get(system.id)
+            if starting_empire is not None:
+                color = self.layout.empire_spec(starting_empire).color
                 if sum(color) < 130:
                     color = config.COMMAND_DARK_EMPIRE_MARKER_COLOR
-                pygame.draw.circle(self.screen, color, (px, py), 11, 3 if starts[0] in self.layout.starts else 1)
+                pygame.draw.circle(self.screen, color, (px, py), 11, 3)
             radius = max(3, min(7, int(5 * max(0.65, self.zoom))))
             pygame.draw.circle(self.screen, config.STAR_CORE_COLOR, (px, py), radius)
             if system.id == self.selected_id:
                 pygame.draw.circle(self.screen, config.SELECTION_COLOR, (px, py), 15, 2)
-            if show_all_labels or starts or system.id == self.selected_id:
+            if show_all_labels or starting_empire is not None or system.id == self.selected_id:
                 color = config.SELECTION_COLOR if system.id == self.selected_id else config.MUTED_TEXT
                 self._text(names[system.id], (px + 11, py - 9), color, self.small_font)
         self.screen.set_clip(None)
 
+    def _normalize_empire_selection(self):
+        ids = self.layout.empire_ids()
+        if self.empire_index not in ids:
+            self.empire_index = ids[0] if ids else None
+        self.empire_scroll = 0
+        self.relation_scroll = 0
+
+    def _fit_empire_text(self, text, width):
+        if self.small_font.size(text)[0] <= width:
+            return text
+        while text and self.small_font.size(text + "...")[0] > width:
+            text = text[:-1]
+        return text + "..."
+
+    def _commit_empire_field(self):
+        if self.empire_focus is None:
+            return True
+        spec = self.layout.empire_spec(self.empire_index)
+        key, raw = self.empire_focus, self.empire_edit_text.strip()
+        try:
+            if key == "name":
+                if not raw or len(raw) > 80 or any(other.id != spec.id and other.name.casefold() == raw.casefold() for other in self.layout.roster.empires.values()):
+                    raise ValueError("Enter a unique name of 1-80 characters.")
+                spec.name = raw
+            elif key == "color":
+                raw = raw.lstrip("#")
+                if len(raw) != 6 or any(c not in "0123456789abcdefABCDEF" for c in raw):
+                    raise ValueError("Use a six-digit hexadecimal colour, e.g. 70AAFF.")
+                spec.color = tuple(int(raw[i:i + 2], 16) for i in (0, 2, 4))
+            elif isinstance(key, int):
+                self.layout.roster.set_relationship(spec.id, key, float(raw))
+            else:
+                value = int(raw)
+                if not 0 <= value <= 100:
+                    raise ValueError("Personality values must be between 0 and 100.")
+                spec.personality[key] = value
+        except ValueError as exc:
+            self.empire_error = str(exc)
+            return False
+        self.empire_focus = None
+        self.empire_error = ""
+        self._mark_dirty()
+        return True
+
+    def _handle_empire_manager(self, event):
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                if self.empire_focus is not None:
+                    self.empire_focus = None
+                    self.empire_error = ""
+                elif self.empire_tab == "templates":
+                    self.empire_tab = "profile"
+                else:
+                    self.empire_manager = False
+                return
+            if self.empire_focus is not None:
+                if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    self._commit_empire_field()
+                elif event.key == pygame.K_a and event.mod & pygame.KMOD_CTRL:
+                    self.empire_replace_text = True
+                elif event.key == pygame.K_BACKSPACE:
+                    self.empire_edit_text = "" if self.empire_replace_text else self.empire_edit_text[:-1]
+                    self.empire_replace_text = False
+                elif event.unicode and event.unicode.isprintable() and len(self.empire_edit_text) < 90:
+                    self.empire_edit_text = event.unicode if self.empire_replace_text else self.empire_edit_text + event.unicode
+                    self.empire_replace_text = False
+                return
+        if event.type == pygame.MOUSEWHEEL:
+            pos = pygame.mouse.get_pos()
+            if self.empire_list_rect.collidepoint(pos):
+                self.empire_scroll = max(0, self.empire_scroll - event.y * 3)
+            elif self.empire_detail_rect.collidepoint(pos):
+                if self.empire_tab == "relations":
+                    self.relation_scroll = max(0, self.relation_scroll - event.y * 3)
+                elif self.empire_tab == "templates":
+                    self.template_scroll = max(0, self.template_scroll - event.y * 3)
+            return
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return
+        for key, (rect, value) in self.empire_fields.items():
+            if rect.collidepoint(event.pos):
+                if self.empire_focus == key:
+                    return
+                if not self._commit_empire_field():
+                    return
+                self.empire_focus = key
+                self.empire_edit_text = value
+                self.empire_replace_text = True
+                return
+        for rect, action, value in self.empire_hits:
+            if not rect.collidepoint(event.pos):
+                continue
+            if not self._commit_empire_field():
+                return
+            if action != "remove":
+                self.empire_remove_confirm = None
+            if action == "select":
+                self.empire_index = value
+                self.relation_scroll = 0
+                if self.empire_tab == "templates":
+                    self.empire_tab = "profile"
+            elif action == "add" or action == "template":
+                self.empire_index = self.layout.roster.add(value if action == "template" else None)
+                self.empire_scroll = len(self.layout.empire_ids()) - 1
+                self.empire_tab = "profile"
+                self.relation_scroll = 0
+                self._mark_dirty()
+            elif action == "remove" and self.empire_index is not None:
+                if self.empire_remove_confirm != self.empire_index:
+                    self.empire_remove_confirm = self.empire_index
+                    return
+                self.layout.remove_empire(self.empire_index)
+                self.empire_remove_confirm = None
+                self._normalize_empire_selection()
+                self._mark_dirty()
+            elif action == "tab":
+                self.empire_tab = value
+            elif action == "close":
+                self.empire_manager = False
+            return
+        self._commit_empire_field()
+
+    def _draw_empire_manager(self):
+        shade = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 190))
+        self.screen.blit(shade, (0, 0))
+        panel = pygame.Rect(0, 0, min(1000, self.screen.get_width() - 32), self.screen.get_height() - 32)
+        panel.center = self.screen.get_rect().center
+        pygame.draw.rect(self.screen, config.PANEL_LIGHT, panel, border_radius=10)
+        pygame.draw.rect(self.screen, config.LANE_HIGHLIGHT, panel, 2, border_radius=10)
+        self.empire_hits = []
+        self.empire_fields = {}
+        self._text("MANAGE EMPIRES", (panel.x + 18, panel.y + 14), config.TEXT, self.title_font)
+        self._text("Choose a faction to edit or place its start. Wheel to scroll.", (panel.x + 18, panel.y + 46), config.MUTED_TEXT, self.small_font)
+
+        def button(text, rect, action, value=None, active=False):
+            pygame.draw.rect(self.screen, config.PANEL if not active else (48, 68, 94), rect, border_radius=5)
+            pygame.draw.rect(self.screen, config.LANE_HIGHLIGHT if active else config.LANE_COLOR, rect, 1, border_radius=5)
+            label = self.small_font.render(self._fit_empire_text(text, rect.width - 10), True, config.TEXT)
+            self.screen.blit(label, label.get_rect(center=rect.center))
+            self.empire_hits.append((rect, action, value))
+
+        left = pygame.Rect(panel.x + 16, panel.y + 82, min(300, panel.width // 3), panel.height - 202)
+        self.empire_list_rect = left
+        ids = self.layout.empire_ids()
+        rows = max(1, left.height // 32)
+        self.empire_scroll = min(self.empire_scroll, max(0, len(ids) - rows))
+        pygame.draw.rect(self.screen, config.BACKGROUND, left, border_radius=4)
+        for i, eid in enumerate(ids[self.empire_scroll:self.empire_scroll + rows]):
+            spec = self.layout.empire_spec(eid)
+            row = pygame.Rect(left.x + 3, left.y + i * 32, left.width - 6, 30)
+            pygame.draw.rect(self.screen, config.PANEL_LIGHT if eid == self.empire_index else config.PANEL, row, border_radius=4)
+            if eid == self.empire_index:
+                pygame.draw.rect(self.screen, config.SELECTION_COLOR, row, 1, border_radius=4)
+            pygame.draw.rect(self.screen, spec.color, (row.x + 6, row.y + 7, 16, 16), border_radius=3)
+            pygame.draw.rect(self.screen, config.MUTED_TEXT, (row.x + 6, row.y + 7, 16, 16), 1, border_radius=3)
+            self._text(self._fit_empire_text(spec.name, row.width - 36), (row.x + 29, row.y + 6), config.TEXT, self.small_font)
+            self.empire_hits.append((row, "select", eid))
+        self._text(f"{len(ids)} empires | {self.empire_scroll + 1 if ids else 0}-{min(len(ids), self.empire_scroll + rows)}", (left.x, left.bottom + 4), config.MUTED_TEXT, self.small_font)
+        button("+ CUSTOM EMPIRE", pygame.Rect(left.x, left.bottom + 27, left.width, 29), "add")
+        button("+ DEFAULT EMPIRE", pygame.Rect(left.x, left.bottom + 60, left.width, 29), "tab", "templates")
+        right = pygame.Rect(left.right + 16, left.y, panel.right - left.right - 32, panel.height - 142)
+        self.empire_detail_rect = right
+        half = (right.width - 6) // 2
+        button("PROFILE", pygame.Rect(right.x, right.y, half, 30), "tab", "profile", self.empire_tab == "profile")
+        button("INITIAL DIPLOMACY", pygame.Rect(right.x + half + 6, right.y, half, 30), "tab", "relations", self.empire_tab == "relations")
+
+        def field(key, label, value, y, width=None):
+            w = width or 112
+            rect = pygame.Rect(right.right - w - 5, y, w, 27)
+            self._text(self._fit_empire_text(label, rect.x - right.x - 12), (right.x + 5, y + 5), config.MUTED_TEXT, self.small_font)
+            pygame.draw.rect(self.screen, config.BACKGROUND, rect, border_radius=4)
+            pygame.draw.rect(self.screen, config.SELECTION_COLOR if self.empire_focus == key else config.LANE_COLOR, rect, 1, border_radius=4)
+            display = self.empire_edit_text if self.empire_focus == key else value
+            self._text(self._fit_empire_text(display, rect.width - 10), (rect.x + 5, rect.y + 5), config.TEXT, self.small_font)
+            self.empire_fields[key] = (rect, value)
+
+        if self.empire_tab == "templates":
+            self._text("Copy a default profile into this galaxy", (right.x + 5, right.y + 40), config.MUTED_TEXT, self.small_font)
+            count = max(1, (right.height - 70) // 33)
+            self.template_scroll = min(self.template_scroll, max(0, len(config.EMPIRES) - count))
+            for i, index in enumerate(range(self.template_scroll, min(len(config.EMPIRES), self.template_scroll + count))):
+                button(config.EMPIRES[index][0], pygame.Rect(right.x + 5, right.y + 64 + i * 33, right.width - 10, 30), "template", index)
+        elif self.empire_index is not None:
+            spec = self.layout.empire_spec(self.empire_index)
+            self._text(f"Empire ID {spec.id} | " + ("Start assigned" if spec.id in self.layout.starts else "No start assigned"), (right.x + 5, right.y + 40), config.MUTED_TEXT, self.small_font)
+            if self.empire_tab == "profile":
+                y = right.y + 63
+                field("name", "Name", spec.name, y, max(145, right.width - 115))
+                field("color", "Colour (hex RGB)", "".join(f"{v:02X}" for v in spec.color), y + 31)
+                pygame.draw.rect(self.screen, spec.color, (right.right - 150, y + 35, 24, 19))
+                for i, key in enumerate(config.PERSONALITY_ATTRIBUTES):
+                    field(key, key.replace("_", " ").title(), str(spec.personality[key]), y + 62 + i * 29)
+            else:
+                others = [eid for eid in ids if eid != spec.id]
+                self._text(f"Symmetric values: -100 to +{config.ALLIANCE_THRESHOLD}", (right.x + 5, right.y + 63), config.MUTED_TEXT, self.small_font)
+                count = max(1, (right.height - 96) // 31)
+                self.relation_scroll = min(self.relation_scroll, max(0, len(others) - count))
+                for i, eid in enumerate(others[self.relation_scroll:self.relation_scroll + count]):
+                    field(eid, self.layout.empire_spec(eid).name, f"{self.layout.roster.relationship(spec.id, eid):g}", right.y + 89 + i * 31)
+                if not others:
+                    self._text("Add another empire to edit relationships.", (right.x + 5, right.y + 95), config.MUTED_TEXT, self.small_font)
+        else:
+            self._text("Add a custom or default empire to begin.", (right.x + 5, right.y + 48), config.MUTED_TEXT, self.small_font)
+        bottom = panel.bottom - 38
+        if self.empire_index is not None:
+            label = "CONFIRM REMOVE (clears start)" if self.empire_remove_confirm == self.empire_index else "REMOVE SELECTED EMPIRE"
+            button(label, pygame.Rect(right.x, bottom, half, 30), "remove", active=self.empire_remove_confirm is not None)
+        button("DONE / APPLY", pygame.Rect(right.x + half + 6, bottom, half, 30), "close", active=True)
+        message = self.empire_error or "Click a field to edit; Enter applies. Esc cancels the current edit."
+        self._text(self._fit_empire_text(message, right.width - 10), (right.x + 5, bottom - 23), (240, 115, 115) if self.empire_error else config.MUTED_TEXT, self.small_font)
+
     def _draw_sidebar(self) -> None:
         x = self.sidebar_x + 18
+        self.sidebar_scroll = min(self.sidebar_scroll, max(0, 850 - self.screen.get_height()))
+        offset = self.sidebar_scroll
+        self.screen.set_clip(pygame.Rect(self.sidebar_x, 0, self.PANEL_WIDTH, self.screen.get_height()))
         self.buttons = []
         self.fields = {}
         pygame.draw.rect(self.screen, config.PANEL_LIGHT, (self.sidebar_x, 0, self.PANEL_WIDTH, self.screen.get_height()))
-        self._text("GALAXY EDITOR", (x, 15), config.TEXT, self.title_font)
-        self._field("filename", "File in galaxies/", self.filename, x, 55)
-        self._button("SAVE", "save", pygame.Rect(x, 113, 141, 32))
-        self._button("LOAD", "load", pygame.Rect(x + 149, 113, 141, 32))
-        self._button("< FILE", "prev_file", pygame.Rect(x, 151, 141, 30))
-        self._button("FILE >", "next_file", pygame.Rect(x + 149, 151, 141, 30))
-        self._button("GENERATE RANDOM GALAXY", "random", pygame.Rect(x, 194, 290, 37))
+        self._text("GALAXY EDITOR", (x, 15 - offset), config.TEXT, self.title_font)
+        self._field("filename", "File in galaxies/", self.filename, x, 55 - offset)
+        self._button("SAVE", "save", pygame.Rect(x, 113 - offset, 141, 32))
+        self._button("LOAD", "load", pygame.Rect(x + 149, 113 - offset, 141, 32))
+        self._button("< FILE", "prev_file", pygame.Rect(x, 151 - offset, 141, 30))
+        self._button("FILE >", "next_file", pygame.Rect(x + 149, 151 - offset, 141, 30))
+        self._button("GENERATE RANDOM GALAXY", "random", pygame.Rect(x, 194 - offset, 290, 37))
         tool_names = [("1 SELECT", "select"), ("2 ADD STAR", "add"), ("3 HYPERLANE", "lane"), ("4 EMPIRE START", "start"), ("5 DELETE", "delete")]
-        self._text("Tools", (x, 241), config.MUTED_TEXT, self.small_font)
+        self._text("Tools", (x, 241 - offset), config.MUTED_TEXT, self.small_font)
         for index, (label, action) in enumerate(tool_names):
             row, col = divmod(index, 2)
-            rect = pygame.Rect(x + col * 149, 265 + row * 36, 141, 31)
+            rect = pygame.Rect(x + col * 149, 265 + row * 36 - offset, 141, 31)
             self._button(label, action, rect, self.mode == action)
-        self._text("Empire starting position", (x, 375), config.MUTED_TEXT, self.small_font)
-        self._button("<", "prev_empire", pygame.Rect(x, 399, 31, 32))
-        self._button(">", "next_empire", pygame.Rect(x + 259, 399, 31, 32))
+        self._text(f"Empires ({len(self.layout.empire_ids())}) - click name to manage", (x, 375 - offset), config.MUTED_TEXT, self.small_font)
+        self._button("<", "prev_empire", pygame.Rect(x, 399 - offset, 31, 32))
+        self._button(">", "next_empire", pygame.Rect(x + 259, 399 - offset, 31, 32))
         empire = self.empire_index
-        color = config.EMPIRES[empire][1]
-        self._text(f"{empire + 1}: {config.EMPIRES[empire][0]}", (x + 37, 407), color, self.small_font)
-        self._button("CLEAR START", "clear_start", pygame.Rect(x, 436, 141, 28))
-        self._button("PLACE EMPIRE STARTS", "place_starts", pygame.Rect(x + 149, 436, 141, 28))
+        label = self.layout.empire_spec(empire).name if empire is not None else "No empires"
+        self._button(self._fit_empire_text(label, 202), "manage_empires", pygame.Rect(x + 35, 399 - offset, 220, 32))
+        self._button("CLEAR START", "clear_start", pygame.Rect(x, 436 - offset, 141, 28))
+        self._button("PLACE EMPIRE STARTS", "place_starts", pygame.Rect(x + 149, 436 - offset, 141, 28))
         start_system = next((system for system in self.layout.systems if system.id == self.layout.starts.get(empire)), None)
         start_label = f"Start: {self.layout.system_name(start_system)}" if start_system is not None else "Start: none assigned"
-        self._text(start_label[:35], (x, 474), config.MUTED_TEXT, self.small_font)
+        self._text(start_label[:35], (x, 474 - offset), config.MUTED_TEXT, self.small_font)
         selected = self._selected()
         label = f"SYSTEM {selected.id}" if selected is not None else "NO SYSTEM SELECTED"
-        self._text(label, (x, 499), config.SELECTION_COLOR, self.body_font)
-        self._field("name", "Name (blank = default)", self.name_input, x, 527)
-        self._field("production", f"Production (blank = {config.PRODUCTION_MIN / 2 + config.PRODUCTION_MAX / 2:g})", self.production_input, x, 590)
-        self._button("REMOVE SELECTED", "remove", pygame.Rect(x, 655, 141, 32))
-        self._button("FIT GALAXY", "fit", pygame.Rect(x + 149, 655, 141, 32))
-        self._button("NEW BLANK GALAXY", "new", pygame.Rect(x, 693, 290, 29))
+        self._text(label, (x, 499 - offset), config.SELECTION_COLOR, self.body_font)
+        self._field("name", "Name (blank = default)", self.name_input, x, 527 - offset)
+        self._field("production", f"Production (blank = {config.PRODUCTION_MIN / 2 + config.PRODUCTION_MAX / 2:g})", self.production_input, x, 590 - offset)
+        self._button("REMOVE SELECTED", "remove", pygame.Rect(x, 655 - offset, 141, 32))
+        self._button("FIT GALAXY", "fit", pygame.Rect(x + 149, 655 - offset, 141, 32))
+        self._button("NEW BLANK GALAXY", "new", pygame.Rect(x, 693 - offset, 290, 29))
         hints = ["Left click: use selected tool", "Select + drag: reposition a star", "Lane: click two stars to toggle", "Start: choose empire, click star", "Right/middle drag: pan   Wheel: zoom", "Ctrl+S: save   Ctrl+O: load   F: fit"]
         for i, hint in enumerate(hints):
-            y = 728 + i * 19
+            y = 728 + i * 19 - offset
             if y < self.screen.get_height() - 9:
                 self._text(hint, (x, y), config.MUTED_TEXT, self.small_font)
+
+        self.screen.set_clip(None)
 
     def _draw(self) -> None:
         self.screen.fill(config.BACKGROUND)
@@ -638,6 +903,8 @@ class GalaxyEditor:
         self._draw_sidebar()
         if self.generate_dialog:
             self._draw_generate_dialog()
+        if self.empire_manager:
+            self._draw_empire_manager()
         pygame.display.flip()
 
     def run(self) -> None:

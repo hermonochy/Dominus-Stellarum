@@ -331,7 +331,7 @@ class EmpirePopup:
         tiny_size = max(12, int(15 * scale))
 
         cursor_y = panel_rect.top + int(pad * 0.7)
-        title = self._get_text(empire.name, title_size, empire.color)
+        title = self._get_text(self._fit_text(self._get_font(title_size), empire.name, content_width), title_size, empire.color if sum(empire.color) >= 130 else config.COMMAND_DARK_EMPIRE_MARKER_COLOR)
         screen.blit(title, title.get_rect(center=(panel_rect.centerx, cursor_y + title.get_height() // 2)))
         cursor_y += title.get_height() + int(4 * scale)
 

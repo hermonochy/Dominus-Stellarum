@@ -4,7 +4,6 @@ from . import config
 from . import ui
 from .ai import AIController
 from .galaxy import Galaxy
-from .galaxy_generation import active_empire_indices, load_galaxy
 from .menu import MainMenu
 from .player import PlayerController
 from .renderer import Renderer
@@ -202,6 +201,9 @@ class GameApp:
                 self.running = False
                 return
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                if self.menu.empire_picker:
+                    self.menu.handle_event(event)
+                    continue
                 if self.menu.page != "main" and not (
                     self.menu.rename_dialog_visible or self.menu.confirm_delete_visible
                 ):
@@ -230,9 +232,12 @@ class GameApp:
 
     def _start_game(self):
         try:
-            layout = load_galaxy(self.menu.galaxy_file) if self.menu.galaxy_file is not None else None
+            self.menu.refresh_galaxy_roster()
+            if self.menu._roster_error:
+                raise ValueError(self.menu._roster_error)
+            layout = self.menu._map_layout
             if layout is not None:
-                layout.validate(playable=True, empire_indices=active_empire_indices(config.EMPIRE_COUNT, config.PLAYER_EMPIRE_INDEX))
+                layout.validate(playable=True, empire_indices=layout.selected_empires(config.EMPIRE_COUNT, config.PLAYER_EMPIRE_INDEX))
             galaxy = Galaxy(layout=layout)
         except (OSError, ValueError) as exc:
             self.menu.start_requested = False
@@ -377,7 +382,13 @@ class GameApp:
                 if self._handle_key(event.key):
                     continue
 
+            if event.type == pygame.MOUSEWHEEL and pygame.mouse.get_pos()[1] >= self.screen.get_height() - int(ui.bottom_bar_height):
+                self.renderer.scroll_empires(-event.y * 3)
+                continue
+
             if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button in (4, 5) and event.pos[1] >= self.screen.get_height() - int(ui.bottom_bar_height):
+                    continue
                 if event.button == 1:
                     self._empire_row_click(event.pos)
                 elif event.button == pygame.BUTTON_MIDDLE:
@@ -674,6 +685,7 @@ class GameApp:
 
     def _new_game(self, galaxy=None):
         self.renderer.popup.close()
+        self.renderer.empire_scroll = 0
         self.galaxy = galaxy if galaxy is not None else Galaxy(layout=self.active_layout)
         if self.player is None:
             self.player = PlayerController(self.galaxy)

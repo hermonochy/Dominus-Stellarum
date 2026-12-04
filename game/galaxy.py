@@ -15,7 +15,7 @@ from .diplomacy import Diplomacy
 from .alliance import AllianceDirector
 from .personality import Preferences, profile_for
 from .models import CombatImpact, CombatShot, Empire, Explosion, Fleet, StarSystem
-from .galaxy_generation import GalaxyLayout, active_empire_indices, generate_random_galaxy, resolve_empire_starts
+from .galaxy_generation import GalaxyLayout, generate_random_galaxy, resolve_empire_starts
 
 class Galaxy:
     def __init__(self, seed: Optional[int] = None, layout: GalaxyLayout | None = None):
@@ -109,12 +109,13 @@ class Galaxy:
         self.colonization_delay.clear()
         self.colonization_origin.clear()
         layout = self.layout or generate_random_galaxy(star_count=config.STAR_COUNT, arm_count=config.GALAXY_ARM_COUNT, rng=self.rng)
-        self._active_empire_indices = active_empire_indices(self.empire_count, config.PLAYER_EMPIRE_INDEX)
+        self._active_empire_indices = layout.selected_empires(self.empire_count, config.PLAYER_EMPIRE_INDEX)
+        self.empire_count = len(self._active_empire_indices)
         layout.validate(playable=True, empire_indices=self._active_empire_indices)
         self._install_layout(layout)
         self._place_nuclear_depots()
-        self._create_empires()
-        self.diplomacy.initialize(self._active_empire_indices)
+        self._create_empires(layout)
+        self.diplomacy.initialize(self._active_empire_indices, layout.roster)
         self.alliances.reset()
         self._assign_starts(layout)
         self.command.initialize()
@@ -223,16 +224,11 @@ class Galaxy:
         self.alliances.validate()
         self._ship_count_cache = None
 
-    @staticmethod
-    def _unpack_empire(entry: list) -> tuple[str, tuple[int, int, int], int, float]:
-        missiles = entry[2] if len(entry) > 2 else config.NUCLEAR_MISSILES_PER_EMPIRE
-        happiness = entry[3] if len(entry) > 3 else config.DEFAULT_HAPPINESS
-        return entry[0], entry[1], missiles, float(happiness)
-
-    def _create_empires(self) -> None:
-        player_index = config.PLAYER_EMPIRE_INDEX % len(config.EMPIRES)
+    def _create_empires(self, layout) -> None:
+        player_index = config.PLAYER_EMPIRE_INDEX if layout.roster is not None else config.PLAYER_EMPIRE_INDEX % len(config.EMPIRES)
         for empire_id, source_index in enumerate(self._active_empire_indices):
-            name, color, missiles, happiness = self._unpack_empire(config.EMPIRES[source_index])
+            spec = layout.empire_spec(source_index)
+            name, color, missiles, happiness = spec.name, spec.color, spec.missiles, spec.happiness
             self.empires.append(
                 Empire(
                     id=empire_id,
@@ -242,7 +238,8 @@ class Galaxy:
                     missiles_remaining=missiles,
                     happiness=happiness,
                     unrest_tolerance=self._unrest_tolerance(happiness),
-                    personality=profile_for(name, empire_id, self.personality_rng),
+                    personality=dict(spec.personality) if layout.roster is not None else profile_for(name, empire_id, self.personality_rng),
+                    definition_id=source_index,
                 )
             )
         self.next_empire_id = len(self.empires)
@@ -922,12 +919,7 @@ class Galaxy:
                     self.diplomacy.military_loss(old_owner, fleet.owner_id, attackers)
         for fleet in detonations:
             target = self.systems[fleet.target_id]
-            if fleet.aggressive_order or self.nuclear_target_allowed(fleet.owner_id, target):
-                self._detonate(target, fleet.owner_id)
-            else:
-                launcher = self.empires[fleet.owner_id].name
-                self.pending_messages.insert(0, f"{launcher}: nuclear strike at {target.name} aborted (unsafe target).")
-                self.explosions.append(Explosion(target.pos.copy(), 0.0, config.NUCLEAR_ABORT_DURATION, 30.0, aborted=True))
+            self._detonate(target, fleet.owner_id)
         self._merge_fleets()
 
     def _merge_fleets(self) -> None:

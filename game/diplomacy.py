@@ -23,7 +23,7 @@ class Diplomacy:
     def clamp(value):
         return max(-100.0, min(100.0, float(value)))
 
-    def initialize(self, indices):
+    def initialize(self, indices, roster=None):
         self.base.clear()
         self.values.clear()
         self.losses.clear()
@@ -36,6 +36,8 @@ class Diplomacy:
             for b in range(a + 1, len(indices)):
                 second = indices[b]
                 value = matrix[min(first, second)][max(first, second)] if max(first, second) < len(matrix) else config.DIPLOMACY_DEFAULT_RELATION
+                if roster is not None:
+                    value = roster.relationship(first, second)
                 self.base[a, b] = self.values[a, b] = self.clamp(min(config.ALLIANCE_THRESHOLD, value))
 
     def relationship(self, first, second):
@@ -196,8 +198,8 @@ class Diplomacy:
         self.flush()
         return {"base": self.base, "values": self.values, "losses": self.losses, "totals": self.totals, "gains": self.gains}
 
-    def restore(self, state, indices):
-        self.initialize(indices)
+    def restore(self, state, indices, roster=None):
+        self.initialize(indices, roster)
         if state:
             for name in ("base", "values", "losses", "totals", "gains"):
                 setattr(self, name, state[name])
