@@ -1,7 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import pygame
+
+from .personality import profile_for
 
 
 @dataclass
@@ -18,6 +20,10 @@ class Empire:
     command_lockout: float = 0.0
     command_losses: int = 0
     escorts: float = 0.0
+    personality: dict[str, int] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.personality = profile_for(self.name, self.id, saved=self.personality)
 
 
 @dataclass
@@ -72,6 +78,7 @@ class Explosion:
     age: float
     max_age: float
     peak_radius: float
+    aborted: bool = False
 
 @dataclass
 class CombatShot:

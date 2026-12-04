@@ -206,6 +206,13 @@ NUCLEAR_SPITE_SYSTEM_THRESHOLD = 3
 NUCLEAR_PRODUCTION_DAMAGE = 0.9
 NUCLEAR_PRODUCTION_TARGET_WEIGHT = 150.0
 NUCLEAR_ESCORT_TARGET_WEIGHT = 1.0
+NUCLEAR_MIN_BENEFIT_RATIO = 1.25
+NUCLEAR_SELF_DAMAGE_WEIGHT = 1.0
+NUCLEAR_COMMAND_TARGET_VALUE = 500.0
+NUCLEAR_ABORT_DURATION = 3.0
+PATH_CACHE_LIMIT = 20000
+COMBAT_STATIC_CACHE_RADIUS = 250.0
+COMBAT_STATIC_CACHE_MAX_NEIGHBORS = 256
 NUCLEAR_DEPOT_CHANCE = 0.03
 NUCLEAR_DEPOT_MIN = 1
 NUCLEAR_DEPOT_MAX = 3
@@ -396,23 +403,73 @@ ALLIANCE_MIN_RELATION = -75.0
 ALLIANCE_REQUEST_SCORE = 0.40
 ALLIANCE_ACCEPT_SCORE = 0.38
 ALLIANCE_CHECK_INTERVAL = 2.0
+ALLIANCE_ACCESS_GRACE = 30.0
 ALLIANCE_RETRY_DELAY = 120.0
 ALLIANCE_TARGET_BONUS = 40.0
-ALLIANCE_PERSONALITIES = {
-    "Terran Empire": 0.80,
-    "Crimson Dominion": 0.35,
-    "Emerald Empire": 0.80,
-    "Hand of the Void": 0.40,
-    "Solar Ascendancy": 0.60,
-    "Violet Directorate": 0.25,
-    "Rose Republic": 0.95,
-    "Cyan League": 0.85,
-    "Ember Coalition": 0.65,
-    "Sons of Purity": 0.20,
-}
-ALLIANCE_DEFAULT_PERSONALITY = 0.55
-
 ALLIANCE_SCORE_PRESSURE = 0.45
 ALLIANCE_SCORE_TRUST = 0.20
 ALLIANCE_SCORE_OPPOSITION = 0.15
 ALLIANCE_SCORE_PERSONALITY = 0.20
+
+PERSONALITY_ATTRIBUTES = (
+    "aggression", "expansionism", "opportunism", "defensiveness",
+    "risk_tolerance", "diplomatic_tendency", "nuclear_aggression",
+    "military_concentration", "strategic_patience",
+)
+PERSONALITY_PROFILES = {
+    "Terran Empire":        (60, 70, 60, 55, 55, 80, 35, 55, 50),
+    "Crimson Dominion":    (95, 80, 55, 35, 80, 35, 65, 75, 20),
+    "Emerald Empire":      (25, 55, 45, 90, 30, 80, 20, 60, 90),
+    "Hand of the Void":    (40, 20, 80, 65, 45, 40, 75, 85, 85),
+    "Solar Ascendancy":    (65, 85, 60, 60, 40, 60, 55, 70, 75),
+    "Violet Directorate":  (85, 95, 65, 45, 70, 25, 70, 15, 35),
+    "Rose Republic":       (20, 45, 40, 95, 25, 95, 15, 45, 80),
+    "Cyan League":         (45, 60, 95, 40, 35, 85, 30, 30, 65),
+    "Ember Coalition":     (75, 70, 80, 45, 85, 65, 45, 65, 25),
+    "Sons of Purity":      (85, 55, 35, 85, 60, 20, 95, 80, 90),
+}
+PERSONALITY_GENERATED_RANGE = (20, 80)
+PERSONALITY_REBEL_VARIATION = 18
+PERSONALITY_REBEL_BIAS = {"aggression": 8, "opportunism": 8, "strategic_patience": -5}
+PERSONALITY_WEIGHTS = {
+    "attack_threshold": {"aggression": -0.18, "expansionism": -0.12, "strategic_patience": 0.18},
+    "attack_ratio": {"risk_tolerance": -0.20, "aggression": -0.06, "strategic_patience": 0.12},
+    "reserve": {"defensiveness": 0.45, "strategic_patience": 0.20, "aggression": -0.12},
+    "commitment": {"aggression": 0.07, "risk_tolerance": 0.06, "defensiveness": -0.14, "strategic_patience": -0.06},
+    "expansion_budget": {"expansionism": 0.55, "strategic_patience": -0.20},
+    "cooldown": {"aggression": -0.20, "expansionism": -0.20, "strategic_patience": 0.30},
+    "neutral_priority": {"expansionism": 0.65, "diplomatic_tendency": 0.35, "aggression": -0.30},
+    "defense": {"defensiveness": 0.45, "strategic_patience": 0.15},
+    "concentration": {"military_concentration": 0.65, "strategic_patience": 0.20},
+    "massing_surplus": {"strategic_patience": 0.35, "military_concentration": -0.15},
+    "massing_readiness": {"strategic_patience": 0.30, "risk_tolerance": -0.15},
+    "nuclear_chance": {"nuclear_aggression": 0.85},
+    "nuclear_deliberation": {"nuclear_aggression": -0.45, "strategic_patience": 0.20},
+    "war_delay": {"aggression": -0.30, "diplomatic_tendency": 0.50, "strategic_patience": 0.20},
+    "command_protection": {"defensiveness": 0.40, "risk_tolerance": -0.15, "strategic_patience": 0.15},
+}
+PERSONALITY_MIN_ATTACK_RATIO = 1.05
+PERSONALITY_MIN_COMMITMENT = 0.50
+PERSONALITY_MAX_COMMITMENT = 0.95
+PERSONALITY_UNREST_RESERVE = 12.0
+PERSONALITY_UNREST_CAUTION = 0.35
+PERSONALITY_OPPORTUNITY_BONUS = 24.0
+PERSONALITY_NEUTRAL_BONUS = 12.0
+PERSONALITY_WAR_OPPORTUNITY_RATIO = 1.65
+PERSONALITY_WAR_RELATION_COST = 0.8
+PERSONALITY_NUCLEAR_STAGING_PENALTY = 0.55
+
+PERSONALITY_DEFECTION_MEMORY = 120.0
+PERSONALITY_DEFECTION_PRIORITY = 20.0
+PERSONALITY_BORDER_RESERVE_FRACTION = 0.25
+PERSONALITY_HOSTILE_RESERVE_FRACTION = 0.12
+PERSONALITY_MAX_BORDER_RESERVE_FRACTION = 0.45
+PERSONALITY_OPPORTUNISTIC_WAR_AGGRESSION = 65
+PERSONALITY_OPPORTUNISTIC_WAR_DIPLOMACY = 65
+PERSONALITY_OPPORTUNISTIC_WAR_UNREST = 0.4
+PERSONALITY_DEFENSE_FIRST_THRESHOLD = 65
+PERSONALITY_COMMAND_NUCLEAR_PENALTY = 1000.0
+PERSONALITY_MASSING_CHANCE_SCALE = 0.35
+PERSONALITY_FRONT_REINFORCE_BONUS = 120.0
+PERSONALITY_LAST_STAND_POWER_RATIO = 2.0
+PERSONALITY_INBOUND_ENEMY_WEIGHT = 0.5

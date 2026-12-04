@@ -318,6 +318,7 @@ class PlayerController:
                 return
             capital.ships -= step
             empire.escorts += step
+            self.galaxy._ship_count_cache = None
             self._set_message(f"{empire.escorts:.0f} escorts guarding the command ship (+{step}).")
         else:
             step = min(config.ESCORT_RECRUIT_STEP, int(empire.escorts))
@@ -326,6 +327,7 @@ class PlayerController:
                 return
             empire.escorts -= step
             capital.ships += step
+            self.galaxy._ship_count_cache = None
             self._set_message(f"{empire.escorts:.0f} escorts remaining; {step} returned to {capital.name}.")
 
     def _right_click(

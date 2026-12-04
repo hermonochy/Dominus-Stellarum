@@ -79,6 +79,46 @@ def segments_overlap(a, b, c, d) -> bool:
             or cd_b == 0 and on_segment(c, d, b))
 
 
+class LaneIndex:
+    def __init__(self, positions, cell_size):
+        self.positions = positions
+        self.cell_size = max(1.0, cell_size)
+        self.buckets = {}
+        self.edges = set()
+        self.overflow = set()
+
+    def _cells(self, first, second):
+        a, b = self.positions[first], self.positions[second]
+        margin = 1e-4
+        if math.hypot(a[0] - b[0], a[1] - b[1]) < margin:
+            return None
+        x0 = math.floor((min(a[0], b[0]) - margin) / self.cell_size)
+        x1 = math.floor((max(a[0], b[0]) + margin) / self.cell_size)
+        y0 = math.floor((min(a[1], b[1]) - margin) / self.cell_size)
+        y1 = math.floor((max(a[1], b[1]) + margin) / self.cell_size)
+        if (x1 - x0 + 1) * (y1 - y0 + 1) > 4096:
+            return None
+        return ((x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+
+    def add(self, edge):
+        self.edges.add(edge)
+        cells = self._cells(*edge)
+        if cells is None:
+            self.overflow.add(edge)
+        else:
+            for cell in cells:
+                self.buckets.setdefault(cell, set()).add(edge)
+
+    def nearby(self, first, second):
+        cells = self._cells(first, second)
+        if cells is None:
+            return self.edges
+        result = self.overflow.copy()
+        for cell in cells:
+            result.update(self.buckets.get(cell, ()))
+        return result
+
+
 @dataclass
 class SystemSpec:
     id: int
@@ -119,8 +159,11 @@ class GalaxyLayout:
             if first not in known or second not in known or first == second:
                 raise ValueError(f"Invalid hyperlane {first} - {second}")
         positions = {system.id: (system.x, system.y) for system in self.systems}
+        lane_index = LaneIndex(positions, config.LANE_BRIDGE_MAX)
+        for edge in self.edges:
+            lane_index.add(edge)
         for first, second in self.edges:
-            if self.lane_crosses(first, second, positions=positions, ignore=(first, second)):
+            if self.lane_crosses(first, second, positions=positions, ignore=(first, second), candidate_edges=lane_index.nearby(first, second)):
                 raise ValueError(f"Hyperlane {first} - {second} overlaps another hyperlane")
         for empire, sid in self.starts.items():
             if empire not in range(len(config.EMPIRES)) or sid not in known:
@@ -158,7 +201,7 @@ class GalaxyLayout:
         self.edges = {edge for edge in self.edges if system_id not in edge}
         self.starts = {empire: sid for empire, sid in self.starts.items() if sid != system_id}
 
-    def lane_crosses(self, first: int, second: int, positions=None, ignore=None) -> bool:
+    def lane_crosses(self, first: int, second: int, positions=None, ignore=None, candidate_edges=None) -> bool:
         if positions is None:
             positions = {system.id: (system.x, system.y) for system in self.systems}
         if first not in positions or second not in positions:
@@ -167,7 +210,7 @@ class GalaxyLayout:
         if a == b:
             return True
         ignored = tuple(sorted(ignore)) if ignore is not None else None
-        for one, two in self.edges:
+        for one, two in self.edges if candidate_edges is None else candidate_edges:
             if (one, two) == ignored:
                 continue
             c, d = positions[one], positions[two]
@@ -493,6 +536,9 @@ class GalaxyGenerator:
     def _build_lanes(self, positions: list[pygame.Vector2]) -> None:
         n = len(positions)
         parent = list(range(n))
+        lane_index = LaneIndex([(pos.x, pos.y) for pos in positions], config.LANE_BRIDGE_MAX)
+        for edge in self.edges:
+            lane_index.add(edge)
 
         def find(x: int) -> int:
             while parent[x] != x:
@@ -511,7 +557,7 @@ class GalaxyGenerator:
             pa, pb = positions[a], positions[b]
             first = (pa.x, pa.y)
             second = (pb.x, pb.y)
-            for e1, e2 in self.edges:
+            for e1, e2 in lane_index.nearby(a, b):
                 p, q = positions[e1], positions[e2]
                 if a in (e1, e2) or b in (e1, e2):
                     shared = next(iter(set((a, b)) & set((e1, e2))))
@@ -530,17 +576,29 @@ class GalaxyGenerator:
             if union(a, b):
                 lane = (min(a, b), max(a, b))
                 self.edges.add(lane)
+                lane_index.add(lane)
                 self.neighbors[a].add(b)
                 self.neighbors[b].add(a)
                 return True
             return False
 
         candidates: list[tuple[float, int, int]] = []
-        for i in range(n):
-            for j in range(i + 1, n):
-                distance = positions[i].distance_to(positions[j])
-                if config.EDGE_MIN_LENGTH <= distance <= config.EDGE_MAX_LENGTH:
-                    candidates.append((distance, i, j))
+        cell_size = max(1.0, config.EDGE_MAX_LENGTH)
+        grid = {}
+        cells = []
+        for i, pos in enumerate(positions):
+            cell = (math.floor(pos.x / cell_size), math.floor(pos.y / cell_size))
+            grid.setdefault(cell, []).append(i)
+            cells.append(cell)
+        for i, (x, y) in enumerate(cells):
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for j in grid.get((x + dx, y + dy), ()):
+                        if j <= i:
+                            continue
+                        distance = positions[i].distance_to(positions[j])
+                        if config.EDGE_MIN_LENGTH <= distance <= config.EDGE_MAX_LENGTH:
+                            candidates.append((distance, i, j))
         candidates.sort()
 
         for distance, i, j in candidates:

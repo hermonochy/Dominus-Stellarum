@@ -121,7 +121,7 @@ class EmpirePopup:
         player = config.PLAYER_ID
         other = self.empire.id
         height = max(48, font.get_height() + 16)
-        if other == player or not director.human(player) or not self.empire.alive or not self.galaxy.empires[player].alive:
+        if other == player or not director.notifications_allowed() or not self.empire.alive or not self.galaxy.empires[player].alive:
             return top
         pair = director.pair(player, other)
         pending = director.request_for(player, other)
@@ -186,7 +186,7 @@ class EmpirePopup:
         director = self.galaxy.alliances
         self.alliance_buttons.clear()
         player = config.PLAYER_ID
-        if self.empire.id != player and director.human(player) and self.empire.alive and self.galaxy.empires[player].alive:
+        if self.empire.id != player and director.notifications_allowed() and self.empire.alive and self.galaxy.empires[player].alive:
             action_font = self._get_font(max(20, size + 5))
             action_height = max(48, action_font.get_height() + 16) + small.get_height() + 13
             if self.alliance_feedback:

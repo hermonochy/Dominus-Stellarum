@@ -46,7 +46,7 @@ class Diplomacy:
         return self.values.get(self.key(first, second), config.DIPLOMACY_DEFAULT_RELATION)
 
     def hostile(self, first, second):
-        return first is not None and second is not None and first != second and self.relationship(first, second) < 0.0
+        return first is not None and second is not None and first != second and self.values.get((first, second) if first < second else (second, first), config.DIPLOMACY_DEFAULT_RELATION) < 0.0
 
     def can_target(self, first, second):
         return second is None or self.hostile(first, second)
@@ -175,6 +175,9 @@ class Diplomacy:
             alliances.mark_territory_changed()
 
     def defection(self, attacker, victim, systems):
+        if self.galaxy is not None:
+            for system in systems:
+                self.galaxy.recent_defections[victim, system.id] = (attacker, self.galaxy.sim_time)
         self.conquest(attacker, victim, len(systems))
         ships = sum(system.ships for system in systems)
         self.military_loss(None, victim, ships)

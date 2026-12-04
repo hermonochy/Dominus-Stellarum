@@ -118,16 +118,29 @@ class GameApp:
 
     def _draw_alliance_notifications(self, dt):
         self.alliance_request_rects = {}
+        director = self.galaxy.alliances
+        if not director.notifications_allowed():
+            self.alliance_notice = ""
+            self.alliance_notice_timer = 0.0
+            director.notices.clear()
+            director.notice_participants.clear()
+            return
+        if self.alliance_notice and not director.notice_valid(self.alliance_notice):
+            self.alliance_notice = ""
+            self.alliance_notice_timer = 0.0
+        director.prune_notices()
         if self.renderer.popup.visible or self.save_dialog_visible:
             return
-        director = self.galaxy.alliances
         if self.alliance_font is None:
             self.alliance_font = pygame.font.Font(None, 23)
         font = self.alliance_font
         self.alliance_notice_timer = max(0.0, self.alliance_notice_timer - dt)
-        if self.alliance_notice_timer <= 0 and director.notices:
-            self.alliance_notice = director.notices.pop(0)
-            self.alliance_notice_timer = 9.0 if self.alliance_notice.startswith("Alliance refused:") else 5.0
+        if self.alliance_notice_timer <= 0:
+            director.release_notice(self.alliance_notice)
+            self.alliance_notice = ""
+            if director.notices:
+                self.alliance_notice = director.notices.pop(0)
+                self.alliance_notice_timer = 9.0 if self.alliance_notice.startswith("Alliance refused:") else 5.0
         y = config.TOP_BAR_HEIGHT + 8
         width = min(740, self.screen.get_width() - 24)
         left = (self.screen.get_width() - width) // 2
@@ -180,8 +193,7 @@ class GameApp:
         if not self.galaxy.pending_messages:
             return
         message = self.galaxy.pending_messages.pop(0)
-        if len(self.galaxy.pending_messages) < 2:
-            self.player._set_message(message)
+        self.player._set_message(message)
         self.galaxy.pending_messages.clear()
 
     def _run_menu_frame(self):

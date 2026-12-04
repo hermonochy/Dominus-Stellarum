@@ -5,6 +5,7 @@ import pygame
 from . import config
 from .combat import gun_range, escort_range
 from .models import CommandShip
+from .personality import Preferences
 
 class CommandDirector:
     def __init__(self, galaxy):
@@ -12,6 +13,7 @@ class CommandDirector:
         self.ships: dict[int, CommandShip] = {}
         self.ai_relocation_cooldowns: dict[int, float] = {}
         self._last_attacker = None
+        self._engagement_index = None
 
     def initialize(self) -> None:
         self.ships.clear()
@@ -56,7 +58,7 @@ class CommandDirector:
         }
 
     def _depths(self, empire_id: int) -> dict[int, int]:
-        owned = {node.id for node in self.galaxy.systems if node.owner_id == empire_id}
+        owned = {node.id for node in self.galaxy.owned_systems(empire_id)}
         if not owned:
             return {}
         border = [
@@ -75,7 +77,7 @@ class CommandDirector:
                     queue.append(neighbor)
         return depths
 
-    def safest_system(self, empire_id: int, from_system: int | None = None) -> int | None:
+    def safest_system(self, empire_id: int, from_system: int | None = None, strategic: bool = False) -> int | None:
         depths = self._depths(empire_id)
         if not depths:
             return None
@@ -85,23 +87,25 @@ class CommandDirector:
         if not depths:
             return None
 
+        protection = Preferences(self.galaxy.empires[empire_id]).factor("command_protection") if strategic else 1.0
+        missile_targets = [self.galaxy.systems[f.target_id].pos for f in self.galaxy.fleets if f.is_missile and self.galaxy.diplomacy.hostile(empire_id, f.owner_id)] if strategic else []
+        inbound_threats = {}
+        for fleet in self.galaxy.fleets:
+            if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id):
+                inbound_threats[fleet.target_id] = inbound_threats.get(fleet.target_id, 0.0) + fleet.ships
         def score(system_id):
             system = self.galaxy.systems[system_id]
-            inbound = sum(
-                fleet.ships for fleet in self.galaxy.fleets
-                if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id)
-                and fleet.target_id == system_id
-            )
+            inbound = inbound_threats.get(system_id, 0.0)
             hostile = sum(
                 self.galaxy.systems[nid].ships
                 for nid in self.galaxy.neighbors.get(system_id, ())
                 if self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id)
             )
             return (
-                depths[system_id] * config.COMMAND_AI_DEPTH_WEIGHT
-                + min(system.ships, 200) * config.COMMAND_AI_GARRISON_WEIGHT
-                - inbound * config.COMMAND_AI_DANGER_WEIGHT
-                - hostile * config.COMMAND_AI_DANGER_WEIGHT
+                depths[system_id] * config.COMMAND_AI_DEPTH_WEIGHT * protection
+                + min(system.ships, 200) * config.COMMAND_AI_GARRISON_WEIGHT * protection
+                - (inbound + hostile) * config.COMMAND_AI_DANGER_WEIGHT * protection ** 2
+                - (config.PERSONALITY_COMMAND_NUCLEAR_PENALTY if any(system.pos.distance_to(pos) <= config.NUCLEAR_EFFECT_RADIUS for pos in missile_targets) else 0.0)
             )
 
         return max(depths, key=lambda sid: (score(sid), self.galaxy.systems[sid].ships, -sid))
@@ -125,6 +129,8 @@ class CommandDirector:
         return True
 
     def move(self, empire_id: int, target_id: int, explicit: bool = False) -> bool:
+        if empire_id == config.PLAYER_ID and not self.galaxy.player_succession_complete and not explicit:
+            return False
         if not self.can_order(empire_id) or target_id < 0 or target_id >= len(self.galaxy.systems):
             return False
         if self.galaxy.systems[target_id].owner_id != empire_id:
@@ -172,7 +178,9 @@ class CommandDirector:
         escort_r = escort_range(escorts)
         incoming = 0.0
         by_attacker = {}
-        for system in self.galaxy._nearby_systems(position, config.COMMAND_SHIP_SCAN_RADIUS):
+        index = self._engagement_index
+        scan = config.COMMAND_SHIP_SCAN_RADIUS if index is None else index[0]
+        for system in self.galaxy._nearby_systems(position, scan):
             if not self.galaxy.diplomacy.hostile(empire.id, system.owner_id) or system.ships <= config.COMBAT_MIN_SHIPS:
                 continue
             distance = position.distance_to(system.pos)
@@ -186,7 +194,10 @@ class CommandDirector:
                     if system.ships < config.COMBAT_MIN_SHIPS:
                         system.ships = 0.0
                     self.galaxy.diplomacy.military_loss(empire.id, system.owner_id, before - system.ships)
-        for fleet in self.galaxy.fleets:
+        fleets = self.galaxy.fleets if index is None else self.galaxy._nearby_fleets(position, index[1], index[2])
+        if index is not None:
+            fleets.sort(key=lambda fleet: index[3][fleet.id])
+        for fleet in fleets:
             if not self.galaxy.diplomacy.hostile(empire.id, fleet.owner_id) or fleet.is_missile or fleet.ships <= config.COMBAT_MIN_SHIPS:
                 continue
             distance = position.distance_to(fleet.position)
@@ -258,7 +269,7 @@ class CommandDirector:
                     else:
                         if ship.blocked_since is None:
                             ship.blocked_since = self.galaxy.sim_time
-                        if not self.galaxy.alliances.allied(ship.owner_id, target.owner_id) and self.galaxy.sim_time - ship.blocked_since >= config.DIPLOMACY_AI_STALEMATE_DELAY >= 0:
+                        if not self.galaxy.alliances.allied(ship.owner_id, target.owner_id) and config.DIPLOMACY_AI_STALEMATE_DELAY >= 0 and self.galaxy.sim_time - ship.blocked_since >= Preferences(self.galaxy.empires[ship.owner_id]).war_delay():
                             self.galaxy.diplomacy.aggression(ship.owner_id, target.owner_id)
                             ship.blocked_since = None
                         else:
@@ -321,8 +332,17 @@ class CommandDirector:
                     self.establish(empire.id)
             elif empire.alive and empire.id not in self.ships:
                 self.establish(empire.id)
-        for ship in list(self.ships.values()):
-            self._advance(ship, dt)
+        if not self.ships:
+            return
+        max_system_range = max((gun_range(s) for s in self.galaxy.systems if s.owner_id is not None and s.ships > config.COMBAT_MIN_SHIPS), default=0.0)
+        max_fleet_range = max((gun_range(f) for f in self.galaxy.fleets if not f.is_missile and f.ships > config.COMBAT_MIN_SHIPS), default=0.0)
+        self._engagement_index = (min(config.COMMAND_SHIP_SCAN_RADIUS, max_system_range), max_fleet_range,
+                                  self.galaxy._build_fleet_grid(), {f.id: i for i, f in enumerate(self.galaxy.fleets)})
+        try:
+            for ship in list(self.ships.values()):
+                self._advance(ship, dt)
+        finally:
+            self._engagement_index = None
 
     def manage_ai(self, empire_id: int) -> None:
         if empire_id == config.PLAYER_ID and not self.galaxy.player_succession_complete:
@@ -333,7 +353,8 @@ class CommandDirector:
         if ship.system_id is None or self.ai_relocation_cooldowns.get(empire_id, 0.0) > 0.0:
             return
         current = self.galaxy.systems[ship.system_id]
-        destination = self.safest_system(empire_id, ship.system_id)
+        preferences = Preferences(self.galaxy.empires[empire_id])
+        destination = self.safest_system(empire_id, ship.system_id, strategic=True)
         if destination is None or destination == current.id:
             return
         hostile_neighbors = any(
@@ -346,6 +367,7 @@ class CommandDirector:
         )
         depths = self._depths(empire_id)
         safer = depths.get(destination, 0) > depths.get(current.id, 0)
-        urgent = hostile_neighbors or incoming > max(1.0, current.ships * config.COMMAND_AI_ESCAPE_THRESHOLD)
+        missile_threat = any(f.is_missile and self.galaxy.diplomacy.hostile(empire_id, f.owner_id) and current.pos.distance_to(self.galaxy.systems[f.target_id].pos) <= config.NUCLEAR_EFFECT_RADIUS for f in self.galaxy.fleets)
+        urgent = hostile_neighbors or missile_threat or incoming > max(1.0, current.ships * config.COMMAND_AI_ESCAPE_THRESHOLD / preferences.factor("command_protection"))
         if (urgent or safer) and self.move(empire_id, destination):
             self.ai_relocation_cooldowns[empire_id] = config.COMMAND_AI_RELOCATE_COOLDOWN

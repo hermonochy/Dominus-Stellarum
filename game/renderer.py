@@ -45,6 +45,8 @@ class Renderer:
         self.alerts: list[str] = []
         self._space_background = None
         self._space_background_size = None
+        self._lane_layer_key = None
+        self._lane_layer = None
 
     def _recache_fonts(self):
         w = self.screen.get_width()
@@ -61,6 +63,7 @@ class Renderer:
         self.tiny_font = pygame.font.Font(None, font_size[2])
         self.huge_font = pygame.font.Font(None, font_size[3])
         self._missile_label = self.tiny_font.render("NUCLEAR", True, (255, 170, 125))
+        self._abort_label = self.small_font.render("STRIKE ABORTED", True, (255, 185, 125))
         self._missile_label_bg = pygame.Surface((self._missile_label.get_width() + 8, self._missile_label.get_height() + 6), pygame.SRCALPHA)
         self._missile_label_bg.fill((20, 7, 8, 205))
         self._ship_font_cache.clear()
@@ -124,7 +127,7 @@ class Renderer:
         self.popup.draw(self.screen)
 
 
-    def _draw_space_background(self) -> None:
+    def _draw_space_background(self) -> pygame.Surface:
         size = self.screen.get_size()
         if self._space_background is None or self._space_background_size != size:
             width, height = size
@@ -151,12 +154,12 @@ class Renderer:
             background.blit(stars, (0, 0))
             self._space_background = background
             self._space_background_size = size
-        self.screen.blit(self._space_background, (0, 0))
+        return self._space_background
 
     def _update_shake_state(self, galaxy, dt: float) -> None:
         fresh = [
             explosion for explosion in galaxy.explosions
-            if explosion.age < dt * 2.0 + 0.001
+            if not explosion.aborted and explosion.age < dt * 2.0 + 0.001
         ]
         if fresh:
             self.trigger_shake()
@@ -234,6 +237,7 @@ class Renderer:
             if not fleet.is_missile
         )
 
+        blits = []
         for world_pos, owner_id, world_radius in entities:
             radius = world_radius * zoom
             radius_i = int(radius)
@@ -251,7 +255,9 @@ class Renderer:
             surface = self._get_range_surface(radius_i, color)
 
             topleft = (int(screen_x) - radius_i - 2, int(screen_y) - radius_i - 2)
-            self.screen.blit(surface, topleft)
+            blits.append((surface, topleft))
+        if blits:
+            self.screen.blits(blits, doreturn=False)
 
     def _draw_escort_ranges(self, galaxy, camera):
         entities = []
@@ -302,6 +308,13 @@ class Renderer:
             sy = int(explosion.pos.y * zoom + offset_y)
             peak = max(4, int(explosion.peak_radius * zoom))
             if sx < -peak - 48 or sx > sw + peak + 48 or sy < -peak - 48 or sy > sh + peak + 48:
+                continue
+            if explosion.aborted:
+                radius = max(8, min(40, int(peak * (0.5 + progress))))
+                pygame.draw.circle(self.screen, (255, 185, 125), (sx, sy), radius, 2)
+                pygame.draw.line(self.screen, (255, 185, 125), (sx - radius // 2, sy - radius // 2), (sx + radius // 2, sy + radius // 2), 2)
+                pygame.draw.line(self.screen, (255, 185, 125), (sx - radius // 2, sy + radius // 2), (sx + radius // 2, sy - radius // 2), 2)
+                self.screen.blit(self._abort_label, self._abort_label.get_rect(midbottom=(sx, sy - radius - 3)))
                 continue
             seed = explosion.pos.x * 0.013 + explosion.pos.y * 0.017
             self._draw_nuclear_blast((sx, sy), peak, progress, explosion.age, seed, zoom)
@@ -395,6 +408,12 @@ class Renderer:
         offset_y = camera['offset_y']
         sw = self.screen.get_width()
         sh = self.screen.get_height()
+        key = (galaxy, id(galaxy.systems), self.screen.get_size(), zoom, offset_x, offset_y,
+               frozenset(selected), frozenset(valid_targets) if selected else None)
+        if key == self._lane_layer_key and self._lane_layer is not None:
+            self.screen.blit(self._lane_layer, (0, 0))
+            return
+        layer = self._space_background.copy()
         line_width = max(1, int((4 if selected else 3) * zoom))
 
         for first_id, second_id in galaxy.edges:
@@ -416,10 +435,13 @@ class Renderer:
             )
             color = config.LANE_HIGHLIGHT if highlighted else config.LANE_COLOR
             if highlighted:
-                pygame.draw.line(self.screen, (35, 75, 90), (first_x, first_y), (second_x, second_y), line_width + 4)
-            pygame.draw.line(self.screen, color, (first_x, first_y), (second_x, second_y), line_width)
+                pygame.draw.line(layer, (35, 75, 90), (first_x, first_y), (second_x, second_y), line_width + 4)
+            pygame.draw.line(layer, color, (first_x, first_y), (second_x, second_y), line_width)
             if highlighted:
-                pygame.draw.line(self.screen, (190, 230, 215), (first_x, first_y), (second_x, second_y), 1)
+                pygame.draw.line(layer, (190, 230, 215), (first_x, first_y), (second_x, second_y), 1)
+        self._lane_layer_key = key
+        self._lane_layer = layer
+        self.screen.blit(layer, (0, 0))
 
     def _draw_fleets(self, galaxy, camera):
         zoom = camera['zoom']
@@ -1105,9 +1127,10 @@ class Renderer:
         left_margin = 18
         cursor_y = y + pad_top
 
+        counts = {owner: len(nodes) for owner, nodes in galaxy.ownership_groups().items()}
         ranked = sorted(
             (empire for empire in galaxy.empires if empire.alive),
-            key=lambda empire: galaxy.empire_strength(empire.id),
+            key=lambda empire: (galaxy.empire_ship_count(empire.id) + 1) * counts.get(empire.id, 0),
             reverse=True,
         )
 
@@ -1119,7 +1142,7 @@ class Renderer:
         hit_width = min(self._empire_row_hit_width, self.screen.get_width() - left_margin - 36)
 
         for rank, empire in enumerate(ranked, start=1):
-            systems = galaxy.empire_system_count(empire.id)
+            systems = counts.get(empire.id, 0)
             ships = int(galaxy.empire_ship_count(empire.id))
             color = empire.color
             marker = "YOU" if empire.is_player else "AI"

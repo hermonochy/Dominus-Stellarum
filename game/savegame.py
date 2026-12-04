@@ -192,6 +192,7 @@ def save_game(
         "pending_messages": galaxy.pending_messages,
         "rebellion_timer": galaxy.rebellion_timer,
         "casualty_accum": galaxy._casualty_accum,
+        "recent_defections": galaxy.recent_defections,
         "prev_owners": galaxy._prev_owners,
         "sim_time": galaxy.sim_time,
         "colonization_history": galaxy.colonization_history,
@@ -216,6 +217,7 @@ def save_game(
         },
         "edges": sorted(galaxy.edges),
         "command_ai_relocation_cooldowns": galaxy.command.ai_relocation_cooldowns,
+        "personality_rng_state": galaxy.personality_rng.getstate(),
         "config_values": {
             key: value
             for key, value in vars(config).items()
@@ -271,6 +273,7 @@ def save_game(
             "command_lockout": empire.command_lockout,
             "command_losses": empire.command_losses,
             "escorts": empire.escorts,
+            "personality": dict(empire.personality),
         })
 
     for system in galaxy.systems:
@@ -323,6 +326,7 @@ def save_game(
             "age": explosion.age,
             "max_age": explosion.max_age,
             "peak_radius": explosion.peak_radius,
+            "aborted": explosion.aborted,
         })
 
     for index, impact in enumerate(galaxy.combat_impacts):
@@ -426,6 +430,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         )
         for _, entry in system_entries
     ]
+    if "personality_rng_state" in state:
+        galaxy.personality_rng.setstate(state["personality_rng_state"])
     galaxy.empires = [
         Empire(
             id=int(entry["id"]),
@@ -440,6 +446,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             command_lockout=float(entry["command_lockout"]),
             command_losses=int(entry["command_losses"]),
             escorts=float(entry["escorts"]),
+            personality=entry.get("personality", {}),
         )
         for _, entry in empire_entries
     ]
@@ -498,6 +505,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     galaxy.pending_messages = list(state["pending_messages"])
     galaxy.rebellion_timer = float(state["rebellion_timer"])
     galaxy._casualty_accum = dict(state["casualty_accum"])
+    galaxy.recent_defections = dict(state.get("recent_defections", {}))
     galaxy._prev_owners = dict(state["prev_owners"])
     galaxy.sim_time = float(state["sim_time"])
     galaxy.colonization_history = {int(key): list(value) for key, value in state["colonization_history"].items()}
@@ -528,6 +536,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             age=float(entry["age"]),
             max_age=float(entry["max_age"]),
             peak_radius=float(entry["peak_radius"]),
+            aborted=bool(entry.get("aborted", False)),
         )
         for _, entry in sorted(snapshot["explosions"], key=lambda item: item[0])
     ]
@@ -551,8 +560,8 @@ def restore_ai(ai, state: dict) -> None:
     ai.massing_stage_point = dict(state["massing_stage_point"])
     ai.massing_timer = dict(state["massing_timer"])
     ai.nuclear_lockouts = dict(state["nuclear_lockouts"])
-    ai.dominance_detected = dict(state["dominance_detected"])
-    ai.spite_detectors = dict(state["spite_detectors"])
+    ai.dominance_detected = {key: value for key, value in state["dominance_detected"].items() if isinstance(key, tuple) and len(key) == 2}
+    ai.spite_detectors = {key: value for key, value in state["spite_detectors"].items() if isinstance(key, tuple) and len(key) == 2}
     ai.stalled_since = dict(state.get("stalled_since", {}))
     ai.rng.setstate(state["rng_state"])
 
