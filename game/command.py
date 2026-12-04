@@ -4,7 +4,7 @@ import pygame
 
 from . import config
 from .combat import gun_range, escort_range
-from .models import CommandShip
+from .models import CommandShip, Empire, StarSystem
 from .personality import Preferences
 
 class CommandDirector:
@@ -152,11 +152,55 @@ class CommandDirector:
         ship.destination_id = target_id
         return True
 
-    def lose(self, empire_id: int, reason: str, attacker=None) -> None:
+    def on_system_captured(self, system: StarSystem, previous_owner: int | None) -> None:
+        if previous_owner is None or previous_owner == system.owner_id:
+            return
+        ship = self.get(previous_owner)
+        if ship is not None and ship.system_id == system.id:
+            self.lose(previous_owner, "lost when its capital was captured", system.owner_id, system_id=system.id)
+        elif ship is None:
+            empire = self.galaxy.empires[previous_owner]
+            if empire.missiles_remaining > 0 and not any(node.owner_id == previous_owner for node in self.galaxy.systems):
+                self._transfer_arsenal(empire, system)
+
+    def _transfer_arsenal(self, empire: Empire, system: StarSystem, count: int | None = None) -> None:
+        if count is None:
+            count = empire.missiles_remaining
+        if count <= 0 or system.owner_id == empire.id:
+            return
+        empire.missiles_remaining -= count
+        if system.owner_id is None:
+            system.hidden_nukes += count
+            return
+        recipient = self.galaxy.empires[system.owner_id]
+        recipient.missiles_remaining += count
+        if recipient.is_player:
+            self.galaxy.pending_messages.append(f"Captured nuclear arsenal at {system.name}: +{count} missiles!")
+        elif empire.is_player:
+            self.galaxy.pending_messages.append(f"Your nuclear arsenal at {system.name} was inherited by the {recipient.name}.")
+
+    def lose(
+        self,
+        empire_id: int,
+        reason: str,
+        attacker: int | None = None,
+        *,
+        system_id: int | None = None,
+        position: pygame.Vector2 | None = None,
+        arsenal_count: int | None = None,
+    ) -> None:
         ship = self.ships.pop(empire_id, None)
         if ship is None:
             return
         empire = self.galaxy.empires[empire_id]
+        if system_id is None:
+            system_id = ship.system_id
+        if system_id is not None:
+            system = self.galaxy.systems[system_id]
+        else:
+            loss_position = ship.position if position is None else position
+            system = min(self.galaxy.systems, key=lambda node: (node.pos.distance_to(loss_position), node.id))
+        self._transfer_arsenal(empire, system, arsenal_count)
         self.galaxy.diplomacy.military_loss(attacker, empire_id, empire.escorts)
         empire.escorts = 0.0
         empire.command_lockout = config.COMMAND_DISRUPTION_DURATION
@@ -168,10 +212,14 @@ class CommandDirector:
             )
 
     def on_nuclear_blast(self, position: pygame.Vector2, radius: float, attacker: int) -> None:
-        for empire_id, ship in list(self.ships.items()):
-            if ship.position.distance_to(position) <= radius:
-                self.galaxy.diplomacy.aggression(attacker, empire_id)
-                self.lose(empire_id, "destroyed by a nuclear strike", attacker)
+        destroyed = [
+            (empire_id, self.galaxy.empires[empire_id].missiles_remaining)
+            for empire_id, ship in self.ships.items()
+            if ship.position.distance_to(position) <= radius
+        ]
+        for empire_id, arsenal in destroyed:
+            self.galaxy.diplomacy.aggression(attacker, empire_id)
+            self.lose(empire_id, "destroyed by a nuclear strike", attacker, arsenal_count=arsenal)
 
     def _escort_engagement(self, empire, position: pygame.Vector2, dt: float) -> float:
         escorts = empire.escorts
@@ -295,7 +343,7 @@ class CommandDirector:
                 break
             if ship.route_index == len(ship.route) - 1:
                 if target.owner_id != ship.owner_id:
-                    self.lose(ship.owner_id, "lost when its destination was overrun", target.owner_id)
+                    self.lose(ship.owner_id, "lost when its destination was overrun", target.owner_id, system_id=target.id)
                     return
                 ship.system_id = target.id
                 ship.destination_id = None
@@ -315,7 +363,7 @@ class CommandDirector:
             return
         ship.hull -= damage
         if ship.hull <= 0.0:
-            self.lose(ship.owner_id, "shot down while in transit", self._last_attacker)
+            self.lose(ship.owner_id, "shot down while in transit", self._last_attacker, position=position)
 
     def update(self, dt: float) -> None:
         for empire_id in list(self.ai_relocation_cooldowns):

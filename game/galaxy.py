@@ -806,6 +806,7 @@ class Galaxy:
             previous = self._prev_owners.get(system.id, system.owner_id)
             if system.owner_id is None or system.owner_id == previous:
                 continue
+            self.command.on_system_captured(system, previous)
             empire = self.empires[system.owner_id]
             empire.happiness = min(config.HAPPINESS_MAX, empire.happiness + config.EXPANSION_INSTABILITY)
             self._claim_depots(system, system.owner_id)
@@ -894,6 +895,7 @@ class Galaxy:
                         self.diplomacy.military_loss(old_owner, fleet.owner_id, fleet_before - fleet.ships)
                         if next_system.owner_id != old_owner:
                             self.diplomacy.conquest(fleet.owner_id, old_owner)
+                            self.command.on_system_captured(next_system, old_owner)
             if fleet.is_missile or fleet.ships > config.COMBAT_MIN_SHIPS:
                 surviving_fleets.append(fleet)
         self.fleets = surviving_fleets
@@ -914,6 +916,7 @@ class Galaxy:
                     self.diplomacy.military_loss(fleet.owner_id, old_owner, defenders)
                     self.diplomacy.military_loss(old_owner, fleet.owner_id, max(0.0, attackers - target.ships))
                     self.diplomacy.conquest(fleet.owner_id, old_owner)
+                    self.command.on_system_captured(target, old_owner)
                 else:
                     self.diplomacy.military_loss(fleet.owner_id, old_owner, defenders - target.ships)
                     self.diplomacy.military_loss(old_owner, fleet.owner_id, attackers)

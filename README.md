@@ -211,4 +211,6 @@ Custom empire identities and source galaxy definitions are also preserved in nor
 ## Future Work
 
 - Storyline
+- Smarter AI's
 - Better balance
+- Optimisation
