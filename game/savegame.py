@@ -178,6 +178,7 @@ def save_game(
         "empire_count": galaxy.empire_count,
         "diplomacy": galaxy.diplomacy.snapshot(),
         "alliances": galaxy.alliances.snapshot(),
+        "wormholes": galaxy.wormholes.snapshot(),
         "active_empire_indices": list(galaxy._active_empire_indices),
         "player_id": config.PLAYER_ID,
         "next_fleet_id": galaxy.next_fleet_id,
@@ -307,6 +308,8 @@ def save_game(
             "is_missile": fleet.is_missile,
             "aggressive_order": fleet.aggressive_order,
             "blocked_since": fleet.blocked_since,
+            "wormhole_duration": fleet.wormhole_duration,
+            "wormhole_retry_at": fleet.wormhole_retry_at,
         })
 
     for empire_id, ship in sorted(galaxy.command.ships.items()):
@@ -363,6 +366,12 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     for key, value in state.get("config_values", {}).items():
         if key.isupper():
             setattr(config, key, value)
+
+    for difficulty, preset in config.DIFFICULTY_PRESETS.items():
+        preset["WORMHOLE_DIFFICULTY"] = difficulty
+    if "WORMHOLE_DIFFICULTY" not in state.get("config_values", {}):
+        config.WORMHOLE_DIFFICULTY = next((name for name, preset in config.DIFFICULTY_PRESETS.items()
+            if all(getattr(config, key, None) == value for key, value in preset.items() if key != "WORMHOLE_DIFFICULTY")), "Normal")
 
     active_empire_indices = list(state["active_empire_indices"])
     player_id = int(state["player_id"])
@@ -475,6 +484,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             is_missile=bool(entry["is_missile"]),
             aggressive_order=bool(entry.get("aggressive_order", False)),
             blocked_since=entry.get("blocked_since"),
+            wormhole_duration=float(entry.get("wormhole_duration", 0.0)),
+            wormhole_retry_at=float(entry.get("wormhole_retry_at", 0.0)),
         )
         for _, entry in sorted(snapshot["fleets"], key=lambda item: item[0])
     ]
@@ -556,6 +567,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     galaxy.diplomacy.restore(state.get("diplomacy"), active_empire_indices, roster)
     config.PLAYER_ID = player_id
     galaxy.alliances.restore(state.get("alliances"))
+    galaxy.wormholes.restore(state.get("wormholes"))
     return galaxy
 
 

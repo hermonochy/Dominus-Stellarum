@@ -54,6 +54,8 @@ class Fleet:
     is_missile: bool = False
     aggressive_order: bool = False
     blocked_since: Optional[float] = None
+    wormhole_duration: float = 0.0
+    wormhole_retry_at: float = 0.0
 
     def __post_init__(self):
         if self.position is None:

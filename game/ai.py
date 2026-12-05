@@ -88,11 +88,15 @@ class AIController:
             key = (empire_id, tuple(e.id for e in self.galaxy.empires if self.galaxy.diplomacy.hostile(empire_id, e.id)))
             if key in self._turn_threats:
                 return self._turn_threats[key]
-        threats = {}
+        threats = self.galaxy.wormholes.endpoint_threats(empire_id)
         for fleet in self.galaxy.fleets:
             if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id):
                 if self.galaxy.systems[fleet.target_id].owner_id == empire_id:
                     threats[fleet.target_id] = threats.get(fleet.target_id, 0.0) + fleet.ships
+                if fleet.wormhole_duration and fleet.route_index < len(fleet.route):
+                    exit_id = fleet.route[fleet.route_index]
+                    if exit_id != fleet.target_id and self.galaxy.systems[exit_id].owner_id == empire_id:
+                        threats[exit_id] = threats.get(exit_id, 0.0) + fleet.ships
         if key is not None:
             self._turn_threats[key] = threats
         return threats
@@ -428,12 +432,13 @@ class AIController:
             self.massing_focus[empire_id] = None
             self.massing_stage_point[empire_id] = None
             return
+        exposed = self.galaxy.wormholes.endpoint_threats(empire_id)
         for system in self.galaxy.owned_systems(empire_id):
             if system.id == stage_id:
                 continue
             if system.id in self.galaxy.gathering_points:
                 continue
-            if system.id in front_lines:
+            if system.id in front_lines or system.id in exposed:
                 continue
             excess = system.ships - preferences.reserve(config.AI_MASSING_STAGE_RETENTION)
             if excess < 1.0:
@@ -441,7 +446,7 @@ class AIController:
             amount = int(excess * min(0.95, config.AI_MASSING_LAUNCH_PERCENT / 100.0 * preferences.factor("concentration")))
             if amount < 1:
                 continue
-            route = self.galaxy._safe_route(system.id, stage_id, empire_id)
+            route = self.galaxy._safe_route(system.id, stage_id, empire_id, temporary=False)
             if route is None:
                 continue
             self.galaxy._launch_exact(system.id, stage_id, amount, route)
@@ -470,13 +475,70 @@ class AIController:
         for target in targets:
             stage = self.galaxy.systems[stage_id]
             amount = self._attack_amount(stage, preferences, 0.95, self._incoming_threats(empire_id).get(stage_id, 0.0))
-            if amount >= target.ships * preferences.attack_ratio() and self.galaxy._launch_exact(stage_id, target.id, amount):
+            route = self.galaxy.diplomatic_route(stage_id, target.id, empire_id, temporary=False)
+            if route and amount >= target.ships * preferences.attack_ratio() and self.galaxy._launch_exact(stage_id, target.id, amount, route):
                 self.massing_focus[empire_id] = None
                 self.massing_stage_point[empire_id] = None
                 break
 
+    def _try_wormhole_expansion(self, empire_id, budget):
+        director = self.galaxy.wormholes
+        if not director.active or budget <= 0:
+            return 0
+        if not any(self.galaxy.systems[sid].owner_id == empire_id for link in director.active.values() for sid in link.key):
+            return 0
+        preferences = self.preferences(empire_id)
+        threats = self._incoming_threats(empire_id)
+        shared = self.galaxy.alliances.enemy_for(empire_id)
+        willingness = (preferences.value("aggression") + preferences.value("opportunism") + preferences.value("risk_tolerance")) / 3.0
+        inbound = {}
+        for fleet in self.galaxy.fleets:
+            if not fleet.is_missile:
+                key = (fleet.owner_id, fleet.target_id)
+                inbound[key] = inbound.get(key, 0.0) + fleet.ships
+        candidates = []
+        for link in director.active.values():
+            remaining = director.planning_window(link)
+            if remaining <= config.AI_THINK_INTERVAL:
+                continue
+            for source_id, target_id in ((link.first, link.second), (link.second, link.first)):
+                source, target = self.galaxy.systems[source_id], self.galaxy.systems[target_id]
+                if source.owner_id != empire_id or not self.galaxy.diplomacy.can_target(empire_id, target.owner_id):
+                    continue
+                if self.attack_cooldowns.get((empire_id, target_id), 0.0) > 0.0 or inbound.get((empire_id, target_id), 0.0) > 0.0:
+                    continue
+                if source.ships < preferences.attack_threshold() * (1.25 - 0.5 * willingness):
+                    continue
+                amount = self._attack_amount(source, preferences, config.WORMHOLE_AI_COMMITMENT + 0.2 * willingness, threats.get(source_id, 0.0))
+                defenders = target.ships + inbound.get((target.owner_id, target_id), 0.0) * config.PERSONALITY_INBOUND_ENEMY_WEIGHT
+                neighbors = [self.galaxy.systems[nid] for nid in self.galaxy.neighbors[target_id]]
+                supported = any(node.owner_id == empire_id for node in neighbors)
+                hostile_force = sum(node.ships for node in neighbors if self.galaxy.diplomacy.hostile(empire_id, node.owner_id))
+                risk = preferences.value("risk_tolerance")
+                isolation = 0.0 if supported else config.WORMHOLE_AI_ISOLATION_RATIO * (1.5 - risk)
+                if not supported and remaining < 2.0 * director.travel_time + config.WORMHOLE_AI_RETURN_MARGIN:
+                    isolation *= 1.5
+                required = max(1.0, defenders * max(1.05, preferences.attack_ratio() * (1.15 - 0.3 * willingness)))
+                required += isolation * (preferences.reserve(config.AI_FRONT_LINE_RESERVE) + hostile_force * config.WORMHOLE_AI_NEIGHBOR_THREAT)
+                if amount < required:
+                    continue
+                value = target.production * config.WORMHOLE_AI_PRODUCTION_BONUS + (amount - required) * (0.5 + willingness)
+                if target.owner_id is None:
+                    value += config.AI_NEUTRAL_PRIORITY_BONUS * (1.0 + preferences.value("expansionism"))
+                if shared is not None and target.owner_id == shared:
+                    value += config.ALLIANCE_TARGET_BONUS
+                candidates.append((value, source_id, target_id, amount))
+        launched = 0
+        for _, source_id, target_id, amount in sorted(candidates, reverse=True):
+            if launched >= min(budget, config.WORMHOLE_AI_MAX_ATTACKS):
+                break
+            if self.galaxy._launch_exact(source_id, target_id, amount, (source_id, target_id)):
+                self.attack_cooldowns[empire_id, target_id] = config.AI_COOLDOWN * preferences.factor("cooldown")
+                launched += 1
+        return launched
+
     def _try_expansion(self, empire_id: int, budget: int) -> int:
-        expansions = 0
+        expansions = self._try_wormhole_expansion(empire_id, budget)
         preferences = self.preferences(empire_id)
         shared = self.galaxy.alliances.enemy_for(empire_id)
         owned = self.galaxy.owned_systems(empire_id)
@@ -538,9 +600,19 @@ class AIController:
             return
 
         systems = self.galaxy.systems
+        exposed = self.galaxy.wormholes.endpoint_threats(empire_id)
+        portal_targets = set(exposed)
+        for link in self.galaxy.wormholes.active.values():
+            if all(systems[sid].owner_id == empire_id for sid in link.key):
+                portal_targets.update(link.key)
+        reinforcements = {}
+        if portal_targets:
+            for fleet in self.galaxy.fleets:
+                if not fleet.is_missile and fleet.owner_id == empire_id and fleet.target_id in portal_targets:
+                    reinforcements[fleet.target_id] = reinforcements.get(fleet.target_id, 0.0) + fleet.ships
         defenders: list[int] = []
         for system in self.galaxy.owned_systems(empire_id):
-            if system.id in front_lines:
+            if system.id in front_lines or system.id in exposed:
                 continue
             if system.ships - preferences.reserve(config.AI_REAR_GUARD_MAX) < 1.0:
                 continue
@@ -552,19 +624,33 @@ class AIController:
             target = systems[target_id]
             if target.owner_id != empire_id:
                 continue
-            if target.ships >= threat * config.AI_MIN_ATTACK_RATIO * preferences.factor("defense"):
+            needed = threat * config.AI_MIN_ATTACK_RATIO * preferences.factor("defense") - target.ships - reinforcements.get(target_id, 0.0)
+            if needed <= 0:
                 continue
             count = max(1, round(config.AI_MAX_REAR_DISPATCHES * preferences.factor("defense")))
-            responders = self.galaxy.nearest_diplomatic_sources(target_id, empire_id, defenders, count)
+            director = self.galaxy.wormholes
+            direct = set()
+            for link in director.active.values():
+                if target_id in link.key and director.planning_window(link) > config.AI_THINK_INTERVAL:
+                    other = link.second if target_id == link.first else link.first
+                    if other in defenders and systems[other].owner_id == empire_id:
+                        direct.add(other)
+            responders = sorted(direct)[:count]
+            responders.extend(self.galaxy.nearest_diplomatic_sources(target_id, empire_id, (sid for sid in defenders if sid not in direct), count - len(responders), temporary=False))
             for responder_id in responders:
                 responder = systems[responder_id]
                 amount = int(min(responder.ships - preferences.reserve(config.AI_REAR_GUARD_MAX), responder.ships * min(0.9, config.AI_REAR_SEND_PERCENT / 100.0 * preferences.factor("defense"))))
+                if target_id in exposed or direct:
+                    amount = min(amount, max(0, int(needed + 0.999)))
                 if amount < 1:
                     continue
-                route = self.galaxy.diplomatic_route(responder_id, target_id, empire_id)
+                route = (responder_id, target_id) if responder_id in direct else self.galaxy.diplomatic_route(responder_id, target_id, empire_id, temporary=False)
                 if route is None:
                     continue
-                self.galaxy._launch_exact(responder_id, target_id, amount, route)
+                if self.galaxy._launch_exact(responder_id, target_id, amount, route):
+                    needed -= amount
+                    if (target_id in exposed or direct) and needed <= 0:
+                        break
 
     def _try_blitz(self, empire_id: int) -> None:
         blitz_target = self.blitz_target.get(empire_id)
@@ -625,7 +711,9 @@ class AIController:
             if amount < 1:
                 continue
             if amount >= target.ships * preferences.attack_ratio():
-                self.galaxy._launch_exact(system.id, focus_id, amount)
+                route = self.galaxy.diplomatic_route(system.id, focus_id, empire_id, temporary=False)
+                if route:
+                    self.galaxy._launch_exact(system.id, focus_id, amount, route)
 
     def _release_rear_ships(self, empire_id: int, front_lines: set[int]) -> None:
         if not front_lines:
@@ -638,11 +726,12 @@ class AIController:
         else:
             preferred = set()
         threats = self._incoming_threats(empire_id)
+        exposed = self.galaxy.wormholes.endpoint_threats(empire_id)
         defense_priority = {fid: config.PERSONALITY_FRONT_REINFORCE_BONUS * preferences.value("defensiveness") * min(1.0, (threats.get(fid, 0.0) + sum(self.galaxy.systems[nid].ships for nid in self.galaxy.neighbors[fid] if self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id))) / max(1.0, self.galaxy.systems[fid].ships + 20.0)) for fid in front_lines}
         for system in self.galaxy.owned_systems(empire_id):
             if dispatches >= config.AI_MAX_REAR_DISPATCHES:
                 break
-            if system.id in front_lines:
+            if system.id in front_lines or system.id in exposed:
                 continue
             excess = system.ships - preferences.reserve(config.AI_REAR_GUARD_MAX * config.AI_REAR_RELEASE_MULTIPLIER)
             if excess < config.AI_ATTACK_THRESHOLD:
@@ -654,9 +743,9 @@ class AIController:
             amount = int(excess * min(0.9, config.AI_REAR_SEND_PERCENT / 100.0 * preferences.factor("concentration")))
             if amount < 1:
                 continue
-            route = self.galaxy._safe_route(system.id, nearest_front, empire_id)
+            route = self.galaxy._safe_route(system.id, nearest_front, empire_id, temporary=False)
             if route is None:
-                route = self.galaxy.diplomatic_route(system.id, nearest_front, empire_id)
+                route = self.galaxy.diplomatic_route(system.id, nearest_front, empire_id, temporary=False)
             if route is None:
                 continue
             if self.galaxy._launch_exact(system.id, nearest_front, amount, route):

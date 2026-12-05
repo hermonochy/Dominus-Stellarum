@@ -39,6 +39,7 @@ class Renderer:
         self.empire_scroll = 0
         self._empire_scroll_limit = 0
         self._reachable_galaxy: Galaxy | None = None
+        self._reachable_revision = -1
         self._reachable_counts: dict[int, int] = {}
         self.popup = EmpirePopup()
         self.shake_timer = 0.0
@@ -111,8 +112,10 @@ class Renderer:
         self._draw_hyperlanes(galaxy, player, shake_camera, valid_targets)
         self._draw_gun_ranges(galaxy, shake_camera)
         self._draw_escort_ranges(galaxy, shake_camera)
-        self._draw_fleets(galaxy, shake_camera)
+        wormhole_transits = self._draw_fleets(galaxy, shake_camera)
         self._draw_systems(galaxy, player, shake_camera, valid_targets)
+        self._draw_wormholes(galaxy, shake_camera)
+        self._draw_wormhole_transits(galaxy, shake_camera, wormhole_transits)
         self._draw_selection_box(player)
         self._draw_command_ships(galaxy, player, shake_camera)
         self._draw_combat_shots(galaxy, shake_camera)
@@ -238,7 +241,7 @@ class Renderer:
         entities.extend(
             (fleet.position, fleet.owner_id, gun_range(fleet))
             for fleet in galaxy.fleets
-            if not fleet.is_missile
+            if not fleet.is_missile and not fleet.wormhole_duration
         )
 
         blits = []
@@ -440,6 +443,56 @@ class Renderer:
         self._lane_layer = layer
         self.screen.blit(layer, (0, 0))
 
+    def _draw_wormholes(self, galaxy, camera):
+        if not galaxy.wormholes.links:
+            return
+        width, height = self.screen.get_size()
+        zoom = camera["zoom"]
+        radius = max(10, min(24, int(config.OWNED_STAR_RADIUS * zoom + 7)))
+        for link in galaxy.wormholes.links.values():
+            phase = link.phase(galaxy.sim_time)
+            if phase == "closed":
+                continue
+            if phase == "forming":
+                color = config.WORMHOLE_FORMING_COLOR
+                label = f"FORMING {math.ceil(link.opens_at - galaxy.sim_time)}s"
+            elif phase == "closing":
+                color = config.WORMHOLE_CLOSING_COLOR
+                label = f"CLOSING {math.ceil(link.closes_at - galaxy.sim_time)}s"
+            else:
+                color = config.WORMHOLE_ACTIVE_COLOR
+                label = "WORMHOLE OPEN"
+            points = [(int(galaxy.systems[sid].pos.x * zoom + camera["offset_x"]),
+                       int(galaxy.systems[sid].pos.y * zoom + camera["offset_y"])) for sid in link.key]
+            if max(p[0] for p in points) < -radius or min(p[0] for p in points) > width + radius or max(p[1] for p in points) < -radius or min(p[1] for p in points) > height + radius:
+                continue
+            pygame.draw.aaline(self.screen, color, points[0], points[1])
+            text = self.tiny_font.render(label, True, color)
+            for x, y in points:
+                if not (-radius <= x <= width + radius and -radius <= y <= height + radius):
+                    continue
+                pygame.draw.circle(self.screen, color, (x, y), radius, 2)
+                pygame.draw.circle(self.screen, color, (x, y), radius + 4, 1)
+                tx = max(0, min(width - text.get_width(), x - text.get_width() // 2))
+                ty = max(0, min(height - text.get_height(), y - radius - text.get_height() - 5))
+                self.screen.fill(config.BACKGROUND, (tx - 1, ty, text.get_width() + 2, text.get_height()))
+                self.screen.blit(text, (tx, ty))
+
+    def _draw_wormhole_transits(self, galaxy, camera, incoming):
+        if not incoming:
+            return
+        width, height = self.screen.get_size()
+        for destination, (count, eta) in incoming.items():
+            point = galaxy.systems[destination].pos
+            x = int(point.x * camera["zoom"] + camera["offset_x"])
+            y = int(point.y * camera["zoom"] + camera["offset_y"])
+            if 0 <= x < width and 0 <= y < height:
+                text = self.tiny_font.render(f"{count} IN TRANSIT / {math.ceil(eta)}s", True, config.WORMHOLE_ACTIVE_COLOR)
+                x = max(0, min(width - text.get_width(), x - text.get_width() // 2))
+                y = min(height - text.get_height(), y + 18)
+                self.screen.fill(config.BACKGROUND, (x - 1, y, text.get_width() + 2, text.get_height()))
+                self.screen.blit(text, (x, y))
+
     def _draw_fleets(self, galaxy, camera):
         zoom = camera['zoom']
         offset_x = camera['offset_x']
@@ -447,7 +500,14 @@ class Renderer:
         sw = self.screen.get_width()
         sh = self.screen.get_height()
 
+        incoming = {}
         for fleet in galaxy.fleets:
+            if fleet.wormhole_duration:
+                if fleet.owner_id == config.PLAYER_ID:
+                    destination = fleet.route[fleet.route_index]
+                    count, eta = incoming.get(destination, (0, 0.0))
+                    incoming[destination] = (count + int(fleet.ships), max(eta, (1.0 - fleet.segment_progress) * fleet.wormhole_duration))
+                continue
             position = fleet.position
             screen_x = position.x * zoom + offset_x
             screen_y = position.y * zoom + offset_y
@@ -538,6 +598,7 @@ class Renderer:
                 self._fleet_label_cache["___bg___" + str(label.get_width()) + "_" + str(label.get_height())] = bg
             self.screen.blit(bg, (lx - 2, ly - 1))
             self.screen.blit(label, (lx, ly))
+        return incoming
 
     def _draw_command_ships(self, galaxy, player, camera):
         zoom = camera['zoom']
@@ -929,8 +990,9 @@ class Renderer:
             self.screen.blit(label, (sx + dr + 5, sy - 8))
 
     def _reachable_count(self, galaxy: Galaxy, system_id: int) -> int:
-        if self._reachable_galaxy is not galaxy:
+        if self._reachable_galaxy is not galaxy or self._reachable_revision != galaxy.wormholes.revision:
             self._reachable_galaxy = galaxy
+            self._reachable_revision = galaxy.wormholes.revision
             self._reachable_counts = {}
         count = self._reachable_counts.get(system_id)
         if count is None:
@@ -953,6 +1015,13 @@ class Renderer:
             f"Hyperlanes: {len(galaxy.neighbors[system.id])}",
             f"Reachable systems: {reachable}",
         ]
+        for link in galaxy.wormholes.links.values():
+            if system.id in link.key:
+                remote_id = link.second if system.id == link.first else link.first
+                phase = link.phase(galaxy.sim_time)
+                seconds = (link.opens_at if phase == "forming" else link.closes_at) - galaxy.sim_time
+                countdown = f" ({max(0, math.ceil(seconds))}s)" if phase != "active" else ""
+                lines.append(f"Wormhole to {galaxy.systems[remote_id].name}: {phase}{countdown}")
         if system.owner_id is not None and galaxy.command.capital(system.owner_id) == system.id:
             if system.owner_id == config.PLAYER_ID and not galaxy.player_succession_complete:
                 lines.append("YOUR CAPITAL - Command ship docked")

@@ -17,7 +17,7 @@ class PlayerController:
         self._selection_drag_current: tuple[int, int] | None = None
         self._selection_dragging = False
         self._selection_drag_modifiers = 0
-        self._valid_target_cache_key: tuple[int, ...] | None = None
+        self._valid_target_cache_key: tuple[int, tuple[int, ...]] | None = None
         self._valid_target_cache: set[int] = set()
 
         self.send_percent = (
@@ -369,6 +369,7 @@ class PlayerController:
         launched_count = 0
         launched_ships = 0
         route_hops = 0
+        uses_wormhole = False
         unavailable = 0
         for source_id in sorted(self.selected_system_ids):
             if target.id == source_id:
@@ -393,6 +394,8 @@ class PlayerController:
                 launched_count += 1
                 launched_ships += amount
                 route_hops = max(route_hops, len(route) - 1)
+                if self.galaxy.wormholes.active and not uses_wormhole:
+                    uses_wormhole = any(self.galaxy.wormholes.edge(a, b) is not None for a, b in zip(route, route[1:]))
             else:
                 unavailable += 1
 
@@ -404,6 +407,8 @@ class PlayerController:
         source_desc = f"{launched_count} system" if launched_count == 1 else f"{launched_count} systems"
         order_desc = f"{self.send_percent}%" if self.use_percent else f"{self.send_count} ships"
         suffix = f", {unavailable} unavailable" if unavailable else ""
+        if uses_wormhole:
+            suffix += ", via temporary wormhole"
         self._set_message(
             f"{action} {target.name} from {source_desc} ({order_desc}, {launched_ships} ships, up to {route_hops} hyperlanes{suffix})"
         )
@@ -487,8 +492,10 @@ class PlayerController:
 
         if not self.selected_system_ids and self.selected_system_id is None:
             return set()
-        if self._valid_target_cache_key is None:
+        revision = self.galaxy.wormholes.revision
+        if self._valid_target_cache_key is None or self._valid_target_cache_key[0] != revision:
             selected = tuple(sorted(self.selected_system_ids or {self.selected_system_id}))
+            cache_key = (revision, selected)
             selected_set = set(selected)
             visited: set[int] = set()
             targets: set[int] = set()
@@ -503,12 +510,12 @@ class PlayerController:
                         continue
                     visited.add(current)
                     component.add(current)
-                    stack.extend(self.galaxy.neighbors.get(current, set()) - visited)
+                    stack.extend(self.galaxy.travel_neighbors.get(current, set()) - visited)
                 if len(component.intersection(selected_set)) > 1:
                     targets.update(component)
                 else:
                     targets.update(component - selected_set)
-            self._valid_target_cache_key = selected
+            self._valid_target_cache_key = cache_key
             self._valid_target_cache = targets
         return self._valid_target_cache
 

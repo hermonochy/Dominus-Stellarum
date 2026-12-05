@@ -89,10 +89,14 @@ class CommandDirector:
 
         protection = Preferences(self.galaxy.empires[empire_id]).factor("command_protection") if strategic else 1.0
         missile_targets = [self.galaxy.systems[f.target_id].pos for f in self.galaxy.fleets if f.is_missile and self.galaxy.diplomacy.hostile(empire_id, f.owner_id)] if strategic else []
-        inbound_threats = {}
+        inbound_threats = self.galaxy.wormholes.endpoint_threats(empire_id) if strategic else {}
         for fleet in self.galaxy.fleets:
             if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id):
                 inbound_threats[fleet.target_id] = inbound_threats.get(fleet.target_id, 0.0) + fleet.ships
+                if fleet.wormhole_duration and fleet.route_index < len(fleet.route):
+                    exit_id = fleet.route[fleet.route_index]
+                    if exit_id != fleet.target_id:
+                        inbound_threats[exit_id] = inbound_threats.get(exit_id, 0.0) + fleet.ships
         def score(system_id):
             system = self.galaxy.systems[system_id]
             inbound = inbound_threats.get(system_id, 0.0)
@@ -138,7 +142,7 @@ class CommandDirector:
         ship = self.ships[empire_id]
         if ship.system_id is None or ship.system_id == target_id:
             return False
-        route = self.galaxy.shortest_path(ship.system_id, target_id) if explicit else self.galaxy.diplomatic_route(ship.system_id, target_id, empire_id)
+        route = self.galaxy.shortest_path(ship.system_id, target_id, temporary=False) if explicit else self.galaxy.diplomatic_route(ship.system_id, target_id, empire_id, temporary=False)
         if route is None or len(route) < 2:
             return False
         if explicit:
@@ -246,7 +250,7 @@ class CommandDirector:
         if index is not None:
             fleets.sort(key=lambda fleet: index[3][fleet.id])
         for fleet in fleets:
-            if not self.galaxy.diplomacy.hostile(empire.id, fleet.owner_id) or fleet.is_missile or fleet.ships <= config.COMBAT_MIN_SHIPS:
+            if not self.galaxy.diplomacy.hostile(empire.id, fleet.owner_id) or fleet.is_missile or fleet.wormhole_duration or fleet.ships <= config.COMBAT_MIN_SHIPS:
                 continue
             distance = position.distance_to(fleet.position)
             if distance <= gun_range(fleet):
@@ -291,7 +295,7 @@ class CommandDirector:
                     self.galaxy.diplomacy.aggression(ship.owner_id, target.owner_id)
                     ship.blocked_since = None
                 else:
-                    retreat = self.galaxy.retreat_route(source.id, ship.destination_id, ship.owner_id)
+                    retreat = self.galaxy.retreat_route(source.id, ship.destination_id, ship.owner_id, temporary=False)
                     source_allowed = source.owner_id in (None, ship.owner_id) or self.galaxy.diplomacy.hostile(ship.owner_id, source.owner_id)
                     if retreat and self.galaxy.systems[retreat[-1]].owner_id == ship.owner_id and (ship.segment_progress == 0.0 or source_allowed):
                         ship.blocked_since = None
@@ -416,6 +420,7 @@ class CommandDirector:
         depths = self._depths(empire_id)
         safer = depths.get(destination, 0) > depths.get(current.id, 0)
         missile_threat = any(f.is_missile and self.galaxy.diplomacy.hostile(empire_id, f.owner_id) and current.pos.distance_to(self.galaxy.systems[f.target_id].pos) <= config.NUCLEAR_EFFECT_RADIUS for f in self.galaxy.fleets)
+        incoming += self.galaxy.wormholes.endpoint_threats(empire_id).get(current.id, 0.0)
         urgent = hostile_neighbors or missile_threat or incoming > max(1.0, current.ships * config.COMMAND_AI_ESCAPE_THRESHOLD / preferences.factor("command_protection"))
         if (urgent or safer) and self.move(empire_id, destination):
             self.ai_relocation_cooldowns[empire_id] = config.COMMAND_AI_RELOCATE_COOLDOWN
