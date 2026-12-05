@@ -41,7 +41,7 @@ class CommandDirector:
         queue = deque([system_id])
         while queue:
             current = queue.popleft()
-            for neighbor in self.galaxy.neighbors.get(current, ()):
+            for neighbor in self.galaxy.travel_neighbors.get(current, ()):
                 if neighbor not in visited and self.galaxy.systems[neighbor].owner_id == empire_id:
                     visited.add(neighbor)
                     queue.append(neighbor)
@@ -142,7 +142,7 @@ class CommandDirector:
         ship = self.ships[empire_id]
         if ship.system_id is None or ship.system_id == target_id:
             return False
-        route = self.galaxy.shortest_path(ship.system_id, target_id, temporary=False) if explicit else self.galaxy.diplomatic_route(ship.system_id, target_id, empire_id, temporary=False)
+        route = self.galaxy.shortest_path(ship.system_id, target_id) if explicit else self.galaxy.diplomatic_route(ship.system_id, target_id, empire_id)
         if route is None or len(route) < 2:
             return False
         if explicit:
@@ -219,7 +219,7 @@ class CommandDirector:
         destroyed = [
             (empire_id, self.galaxy.empires[empire_id].missiles_remaining)
             for empire_id, ship in self.ships.items()
-            if ship.position.distance_to(position) <= radius
+            if not ship.wormhole_duration and ship.position.distance_to(position) <= radius
         ]
         for empire_id, arsenal in destroyed:
             self.galaxy.diplomacy.aggression(attacker, empire_id)
@@ -290,12 +290,31 @@ class CommandDirector:
         while remaining > 0 and ship.system_id is None:
             source = self.galaxy.systems[ship.route[ship.route_index - 1]]
             target = self.galaxy.systems[ship.route[ship.route_index]]
-            if target.owner_id not in (None, ship.owner_id) and not self.galaxy.diplomacy.hostile(ship.owner_id, target.owner_id):
+            if not ship.wormhole_duration and ship.segment_progress <= 0.0 and target.id not in self.galaxy.travel_neighbors.get(source.id, ()):
+                route = self.galaxy.shortest_path(source.id, ship.destination_id) if ship.aggressive_order else self.galaxy.diplomatic_route(source.id, ship.destination_id, ship.owner_id)
+                if not route or self.galaxy.systems[route[-1]].owner_id != ship.owner_id:
+                    route = self.galaxy.retreat_route(source.id, ship.destination_id, ship.owner_id)
+                if not route or self.galaxy.systems[route[-1]].owner_id != ship.owner_id:
+                    self._apply_transit_fire(ship, remaining / (config.FLEET_SPEED * config.COMMAND_SHIP_SPEED_MULT), source.pos)
+                    return
+                if len(route) == 1:
+                    ship.system_id = source.id
+                    ship.position = source.pos.copy()
+                    ship.destination_id = None
+                    ship.route = ()
+                    ship.route_index = 1
+                    ship.segment_progress = 0.0
+                    return
+                ship.route = route
+                ship.route_index = 1
+                ship.destination_id = route[-1]
+                target = self.galaxy.systems[route[1]]
+            if not ship.wormhole_duration and target.owner_id not in (None, ship.owner_id) and not self.galaxy.diplomacy.hostile(ship.owner_id, target.owner_id):
                 if ship.aggressive_order:
                     self.galaxy.diplomacy.aggression(ship.owner_id, target.owner_id)
                     ship.blocked_since = None
                 else:
-                    retreat = self.galaxy.retreat_route(source.id, ship.destination_id, ship.owner_id, temporary=False)
+                    retreat = self.galaxy.retreat_route(source.id, ship.destination_id, ship.owner_id)
                     source_allowed = source.owner_id in (None, ship.owner_id) or self.galaxy.diplomacy.hostile(ship.owner_id, source.owner_id)
                     if retreat and self.galaxy.systems[retreat[-1]].owner_id == ship.owner_id and (ship.segment_progress == 0.0 or source_allowed):
                         ship.blocked_since = None
@@ -328,23 +347,39 @@ class CommandDirector:
                             return
             else:
                 ship.blocked_since = None
-            length = max(0.001, source.pos.distance_to(target.pos))
+            if not ship.wormhole_duration and ship.segment_progress <= 0.0 and self.galaxy.wormholes.edge(source.id, target.id) is not None:
+                ship.wormhole_duration = self.galaxy.wormholes.travel_time
+            crossing = bool(ship.wormhole_duration)
+            length = ship.wormhole_duration * config.FLEET_SPEED * config.COMMAND_SHIP_SPEED_MULT if crossing else max(0.001, source.pos.distance_to(target.pos))
             distance_left = (1.0 - ship.segment_progress) * length
             distance = min(remaining, distance_left)
             ship.segment_progress = min(1.0, ship.segment_progress + distance / length)
             prior_position = ship.position.copy()
-            ship.position = source.pos.lerp(target.pos, ship.segment_progress)
+            if not crossing or ship.segment_progress >= 1.0:
+                ship.position = source.pos.lerp(target.pos, ship.segment_progress)
             remaining -= distance
             travel_time = distance / (config.FLEET_SPEED * config.COMMAND_SHIP_SPEED_MULT)
             midpoint = prior_position.lerp(ship.position, 0.5)
-            self._apply_transit_fire(ship, travel_time * 0.5, midpoint)
+            if not crossing:
+                self._apply_transit_fire(ship, travel_time * 0.5, midpoint)
             if ship.owner_id not in self.ships:
                 return
-            self._apply_transit_fire(ship, travel_time * 0.5, ship.position)
+            if not crossing:
+                self._apply_transit_fire(ship, travel_time * 0.5, ship.position)
             if ship.owner_id not in self.ships:
                 return
             if ship.segment_progress < 1.0:
                 break
+            if crossing:
+                ship.wormhole_duration = 0.0
+                if target.owner_id not in (None, ship.owner_id) and not self.galaxy.diplomacy.hostile(ship.owner_id, target.owner_id):
+                    if ship.aggressive_order:
+                        self.galaxy.diplomacy.aggression(ship.owner_id, target.owner_id)
+                    elif ship.route_index < len(ship.route) - 1:
+                        ship.route = (target.id, target.id)
+                        ship.route_index = 1
+                        ship.segment_progress = 0.0
+                        return
             if ship.route_index == len(ship.route) - 1:
                 if target.owner_id != ship.owner_id:
                     self.lose(ship.owner_id, "lost when its destination was overrun", target.owner_id, system_id=target.id)

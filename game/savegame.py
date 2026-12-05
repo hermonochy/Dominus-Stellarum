@@ -256,6 +256,7 @@ def save_game(
         "nuke_targeting": player.nuke_targeting,
         "command_mode": player.command_mode,
         "message": player.message,
+        "message_history": player.message_history,
         "message_timer": player.message_timer,
     }
     _section(lines, "player", player_state)
@@ -324,6 +325,7 @@ def save_game(
             "destination_id": ship.destination_id,
             "aggressive_order": ship.aggressive_order,
             "blocked_since": ship.blocked_since,
+            "wormhole_duration": ship.wormhole_duration,
         })
 
     for index, explosion in enumerate(galaxy.explosions):
@@ -499,6 +501,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             route_index=int(entry["route_index"]),
             segment_progress=float(entry["segment_progress"]),
             destination_id=entry["destination_id"],
+            wormhole_duration=float(entry.get("wormhole_duration", 0.0)),
             aggressive_order=bool(entry.get("aggressive_order", False)),
             blocked_since=entry.get("blocked_since"),
         )
@@ -602,4 +605,6 @@ def restore_player(player, state: dict) -> None:
     player.nuke_targeting = bool(state["nuke_targeting"])
     player.command_mode = bool(state["command_mode"])
     player.message = str(state["message"])
+    player.message_history = list(state.get("message_history", [player.message] if player.message else []))
+    player.message_scroll = 0
     player.message_timer = float(state["message_timer"])

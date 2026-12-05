@@ -73,6 +73,7 @@ class CommandShip:
     destination_id: Optional[int] = None
     aggressive_order: bool = False
     blocked_since: Optional[float] = None
+    wormhole_duration: float = 0.0
 
 
 @dataclass

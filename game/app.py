@@ -65,8 +65,7 @@ class GameApp:
         self._save_dialog_overlay_size = None
         self._save_dialog_fonts = {}
 
-        self.alliance_notice = ""
-        self.alliance_notice_timer = 0.0
+        self._last_logged_alliance_request = None
         self.alliance_request_rects = {}
         self.alliance_font = None
         self.panning = False
@@ -104,7 +103,8 @@ class GameApp:
                 simulation_dt = dt * self.speed
                 self.galaxy.update(simulation_dt, visual_dt=dt)
                 self.ai.update(simulation_dt)
-                self._drain_pending_messages()
+            self._drain_pending_messages()
+            self._drain_alliance_notices()
 
             self.renderer.screen = self.screen
             self.renderer.draw(self.galaxy, self.player, self.paused, self.speed, self.camera, dt)
@@ -119,42 +119,16 @@ class GameApp:
         self.alliance_request_rects = {}
         director = self.galaxy.alliances
         if not director.notifications_allowed():
-            self.alliance_notice = ""
-            self.alliance_notice_timer = 0.0
-            director.notices.clear()
-            director.notice_participants.clear()
             return
-        if self.alliance_notice and not director.notice_valid(self.alliance_notice):
-            self.alliance_notice = ""
-            self.alliance_notice_timer = 0.0
-        director.prune_notices()
         if self.renderer.popup.visible or self.save_dialog_visible:
             return
         if self.alliance_font is None:
             self.alliance_font = pygame.font.Font(None, 23)
         font = self.alliance_font
-        self.alliance_notice_timer = max(0.0, self.alliance_notice_timer - dt)
-        if self.alliance_notice_timer <= 0:
-            director.release_notice(self.alliance_notice)
-            self.alliance_notice = ""
-            if director.notices:
-                self.alliance_notice = director.notices.pop(0)
-                self.alliance_notice_timer = 9.0 if self.alliance_notice.startswith("Alliance refused:") else 5.0
-        y = config.TOP_BAR_HEIGHT + 8
-        width = min(740, self.screen.get_width() - 24)
-        left = (self.screen.get_width() - width) // 2
-        if self.alliance_notice_timer > 0:
-            lines = self.renderer.popup._get_wrapped(self.alliance_notice, 23, width - 20)
-            height = 12 + len(lines) * font.get_height()
-            rect = pygame.Rect(left, y, width, height)
-            pygame.draw.rect(self.screen, config.PANEL, rect, border_radius=5)
-            refused = self.alliance_notice.startswith("Alliance refused:")
-            notice_color = (255, 135, 135) if refused else config.SELECTION_COLOR
-            pygame.draw.rect(self.screen, notice_color if refused else config.LANE_HIGHLIGHT, rect, 2 if refused else 1, border_radius=5)
-            for index, line in enumerate(lines):
-                label = font.render(line, True, notice_color)
-                self.screen.blit(label, label.get_rect(midtop=(rect.centerx, y + 6 + index * font.get_height())))
-            y += height + 6
+        log_rect = self.renderer.message_log_rect
+        y = log_rect.bottom + 6
+        width = log_rect.width
+        left = log_rect.left
         request = director.incoming()
         if request is None:
             return
@@ -162,7 +136,9 @@ class GameApp:
         lines = self.renderer.popup._get_wrapped(f"{director.name(a)} requests an alliance against {director.name(enemy)}.", 23, width - 20)
         text_height = len(lines) * font.get_height()
         rect = pygame.Rect(left, y, width, text_height + 58)
-        pygame.draw.rect(self.screen, config.PANEL, rect, border_radius=5)
+        backdrop = pygame.Surface(rect.size, pygame.SRCALPHA)
+        backdrop.fill((12, 19, 31, 200))
+        self.screen.blit(backdrop, rect.topleft)
         pygame.draw.rect(self.screen, config.SELECTION_COLOR, rect, 2, border_radius=5)
         for index, line in enumerate(lines):
             label = font.render(line, True, config.TEXT)
@@ -189,11 +165,22 @@ class GameApp:
         return False
 
     def _drain_pending_messages(self) -> None:
-        if not self.galaxy.pending_messages:
-            return
-        message = self.galaxy.pending_messages.pop(0)
-        self.player._set_message(message)
+        for message in self.galaxy.pending_messages:
+            self.player._set_message(message)
         self.galaxy.pending_messages.clear()
+
+    def _drain_alliance_notices(self):
+        director = self.galaxy.alliances
+        director.prune_notices()
+        for message in director.notices:
+            self.player._set_message(message)
+        director.notices.clear()
+        director.notice_participants.clear()
+        request = director.incoming()
+        if request is not None and request != self._last_logged_alliance_request:
+            a, _, enemy = request
+            self.player._set_message(f"{director.name(a)} requests an alliance against {director.name(enemy)}.")
+        self._last_logged_alliance_request = request
 
     def _run_menu_frame(self):
         for event in pygame.event.get():
@@ -369,6 +356,13 @@ class GameApp:
                 self.renderer.popup.handle_event(event)
                 continue
 
+            log_rect = getattr(self.renderer, "message_log_rect", None)
+            if self.player.message_history and log_rect is not None:
+                if event.type == pygame.MOUSEWHEEL and log_rect.collidepoint(pygame.mouse.get_pos()):
+                    self.player.message_scroll = max(0, min(len(self.player.message_history) - 1, self.player.message_scroll + event.y))
+                    continue
+                if event.type == pygame.MOUSEBUTTONDOWN and log_rect.collidepoint(event.pos):
+                    continue
             if self._handle_alliance_event(event):
                 continue
 
@@ -692,8 +686,7 @@ class GameApp:
         else:
             self.player.set_galaxy(self.galaxy)
         self.ai = AIController(self.galaxy)
-        self.alliance_notice = ""
-        self.alliance_notice_timer = 0.0
+        self._last_logged_alliance_request = None
         self.alliance_request_rects = {}
         self.paused = False
         self.speed_index = config.DEFAULT_SPEED_INDEX

@@ -450,7 +450,7 @@ class Galaxy:
         origin = self.systems[capital_id]
         if origin.owner_id != config.PLAYER_ID:
             return False, "Your capital is no longer under your control."
-        route = self.shortest_path(origin.id, target_id, temporary=False)
+        route = self.shortest_path(origin.id, target_id)
         if route is None or len(route) < 2:
             return False, "No route exists from your territory to that system."
         self.diplomacy.aggression(config.PLAYER_ID, target.owner_id)
@@ -489,14 +489,13 @@ class Galaxy:
             return False
         if self.missile_inbound(target_id):
             return False
-        route = self.shortest_path(source_id, target_id, temporary=False)
+        route = self.shortest_path(source_id, target_id)
         if route is None or len(route) < 2:
             return False
         target = self.systems[target_id]
         if not self.nuclear_target_allowed(source.owner_id, target):
             return False
-        if target.owner_id == config.PLAYER_ID:
-            self.pending_messages.append(f"Nuclear missile inbound to {target.name}!")
+        self.pending_messages.append(f"Nuclear launch: {empire.name} targeting {target.name}!")
         empire.missiles_remaining -= 1
         empire.happiness = max(0.0, empire.happiness - config.NUKE_LAUNCHER_HAPPINESS_COST)
         self.nuclear_cooldown = config.NUCLEAR_GLOBAL_COOLDOWN
@@ -546,7 +545,7 @@ class Galaxy:
                 else:
                     return None
         for ship in self.command.ships.values():
-            if ship.position.distance_to(target.pos) > radius:
+            if ship.wormhole_duration or ship.position.distance_to(target.pos) > radius:
                 continue
             if not hostile(empire_id, ship.owner_id):
                 return None
@@ -848,14 +847,12 @@ class Galaxy:
 
     def repair_wormhole_routes(self, closed):
         for fleet in self.fleets:
-            if fleet.is_missile:
-                continue
             start = fleet.route_index if fleet.segment_progress > 0 or fleet.wormhole_duration else fleet.route_index - 1
             remaining = fleet.route[start:]
             if not any((min(a, b), max(a, b)) in closed for a, b in zip(remaining, remaining[1:])):
                 continue
-            route = self.diplomatic_route(remaining[0], fleet.target_id, fleet.owner_id)
-            if route is None:
+            route = self.shortest_path(remaining[0], fleet.target_id) if fleet.is_missile else self.diplomatic_route(remaining[0], fleet.target_id, fleet.owner_id)
+            if route is None and not fleet.is_missile:
                 route = self.retreat_route(remaining[0], fleet.target_id, fleet.owner_id)
             if route is not None and (len(route) > 1 or start == fleet.route_index):
                 fleet.route = fleet.route[:start] + route
@@ -863,7 +860,10 @@ class Galaxy:
                 fleet.wormhole_retry_at = 0.0
 
     def _repair_fleet_departure(self, fleet, current_id):
-        route = self.retreat_route(current_id, fleet.target_id, fleet.owner_id)
+        route = self.shortest_path(current_id, fleet.target_id) if fleet.is_missile else self.retreat_route(current_id, fleet.target_id, fleet.owner_id)
+        if route is None and fleet.is_missile:
+            fleet.wormhole_retry_at = self.sim_time + config.WORMHOLE_ROUTE_RETRY
+            return None
         if route is None:
             if fleet.blocked_since is None:
                 fleet.blocked_since = self.sim_time
@@ -902,7 +902,7 @@ class Galaxy:
                 speed *= config.NUCLEAR_MISSILE_SPEED_MULT
             current_id = fleet.route[fleet.route_index - 1]
             next_id = fleet.route[fleet.route_index] if fleet.route_index < len(fleet.route) else fleet.route[-1]
-            if not fleet.is_missile and not fleet.wormhole_duration and fleet.segment_progress <= 0.0 and (temporary_enabled or current_id == next_id) and next_id not in graph.get(current_id, ()):
+            if not fleet.wormhole_duration and fleet.segment_progress <= 0.0 and (temporary_enabled or current_id == next_id) and next_id not in graph.get(current_id, ()):
                 if fleet.wormhole_retry_at > self.sim_time:
                     surviving_fleets.append(fleet)
                     continue
@@ -911,7 +911,7 @@ class Galaxy:
                     surviving_fleets.append(fleet)
                     continue
                 if len(route) == 1:
-                    arrived.append(fleet)
+                    (detonations if fleet.is_missile else arrived).append(fleet)
                     continue
                 next_id = route[1]
             fleet.wormhole_retry_at = 0.0
@@ -952,7 +952,7 @@ class Galaxy:
                             next_system = self.systems[retreat[1]]
             else:
                 fleet.blocked_since = None
-            if active_wormholes and not fleet.is_missile and not fleet.wormhole_duration and fleet.segment_progress <= 0.0 and dt > 0.0 and self.wormholes.edge(current_system.id, next_system.id) is not None:
+            if active_wormholes and not fleet.wormhole_duration and fleet.segment_progress <= 0.0 and dt > 0.0 and self.wormholes.edge(current_system.id, next_system.id) is not None:
                 fleet.wormhole_duration = self.wormholes.travel_time
             if fleet.wormhole_duration:
                 fleet.segment_progress += dt / fleet.wormhole_duration
@@ -966,7 +966,7 @@ class Galaxy:
                 fleet.position = next_system.pos
                 if fleet.wormhole_duration:
                     fleet.wormhole_duration = 0.0
-                    if next_system.owner_id not in (None, fleet.owner_id) and not self.diplomacy.hostile(fleet.owner_id, next_system.owner_id):
+                    if not fleet.is_missile and next_system.owner_id not in (None, fleet.owner_id) and not self.diplomacy.hostile(fleet.owner_id, next_system.owner_id):
                         if fleet.aggressive_order:
                             self.diplomacy.aggression(fleet.owner_id, next_system.owner_id)
                         else:

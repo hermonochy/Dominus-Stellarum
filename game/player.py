@@ -30,6 +30,8 @@ class PlayerController:
 
         self.message = ""
         self.message_timer = 0.0
+        self.message_history = []
+        self.message_scroll = 0
 
     def set_galaxy(
         self,
@@ -52,6 +54,8 @@ class PlayerController:
         self.command_mode = False
         self.message = ""
         self.message_timer = 0.0
+        self.message_history = []
+        self.message_scroll = 0
 
     def _screen_height(self) -> int:
         surface = pygame.display.get_surface()
@@ -87,12 +91,6 @@ class PlayerController:
             if hovered is None
             else hovered.id
         )
-
-        if self.message_timer > 0:
-            self.message_timer -= dt
-
-            if self.message_timer <= 0:
-                self.message = ""
 
         self._validate_selection()
 
@@ -476,8 +474,12 @@ class PlayerController:
         self,
         message: str,
     ) -> None:
+        if not self.message_history or self.message_history[-1] != message:
+            self.message_history.append(message)
+            if self.message_scroll:
+                self.message_scroll += 1
         self.message = message
-        self.message_timer = 2.5
+        self.message_timer = 0.0
 
     def valid_target_ids(self) -> set[int]:
         if self.galaxy.player_succession_complete:

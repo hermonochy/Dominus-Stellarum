@@ -168,7 +168,7 @@ Maintain morale by capturing new territory or reduce casualties. Neglect invites
 
 #### Wormholes (Hard and Brutal)
 
-Temporary wormholes can connect distant systems, creating invasion routes around established borders. Purple rings and a thin purple line mark a forming wormhole; it cannot be traversed until the formation countdown ends. Cyan marks an open wormhole, and orange warns of imminent closure. Only the closing warning reveals its remaining lifetime. Normal fleet orders automatically consider open wormholes, and ships already inside finish crossing even if the entrance closes. Fleets not yet inside are rerouted; if no permitted route remains they retreat or wait for a legal route. Fleets inside a wormhole are outside normal combat space until they emerge. Hard has infrequent wormholes and longer formation warnings; Brutal has more frequent, less predictable openings. 
+Temporary wormholes can connect distant systems, creating invasion routes around established borders. Translucent purple rings, swirling dust and a flickering path mark a forming wormhole; it cannot be traversed until the formation countdown ends. it cannot be traversed until the formation countdown ends. Cyan marks an open wormhole, and orange warns of imminent closure. Only the closing warning reveals its remaining lifetime. Normal fleet orders automatically consider open wormholes, and ships already inside finish crossing even if the entrance closes. Fleets not yet inside are rerouted; if no permitted route remains they retreat or wait for a legal route. Fleets inside a wormhole are outside normal combat space until they emerge. Hard has infrequent wormholes and longer formation warnings; Brutal has more frequent, less predictable openings. 
 
 ### Galaxy Editor
 

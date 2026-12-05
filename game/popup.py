@@ -91,6 +91,8 @@ class EmpirePopup:
                             self.alliance_feedback_ok, self.alliance_feedback = director.request(config.PLAYER_ID, self.empire.id)
                         else:
                             self.alliance_feedback_ok, self.alliance_feedback = director.respond(config.PLAYER_ID, self.empire.id, action == "accept")
+                        if self.alliance_feedback and self.alliance_feedback not in director.notices:
+                            self.galaxy.pending_messages.append(self.alliance_feedback)
                         self.alliance_buttons.clear()
                         self.alliance_candidate_cache = (None, None)
                         return True
