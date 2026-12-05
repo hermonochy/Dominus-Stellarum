@@ -16,6 +16,10 @@ class Wormhole:
     def key(self):
         return (self.first, self.second)
 
+    @property
+    def permanent(self):
+        return math.isinf(self.closes_at)
+
     def phase(self, now):
         if now < self.opens_at:
             return "forming"
@@ -55,6 +59,13 @@ class WormholeDirector:
         self._schedule(0.0)
         self._next_event()
 
+    def install_permanent(self, pairs):
+        for a, b in pairs:
+            key = tuple(sorted((a, b)))
+            self.links[key] = Wormhole(*key, 0.0, math.inf)
+        self._set_active(self.galaxy.sim_time, repair=False)
+        self._next_event()
+
     def _schedule(self, now):
         settings = self.settings
         self.next_spawn = now + max(0.01, self.rng.uniform(*settings["interval"])) if settings else math.inf
@@ -86,7 +97,7 @@ class WormholeDirector:
         key = tuple(sorted((first, second)))
         if not self.settings or first == second or first not in self.galaxy.neighbors or second not in self.galaxy.neighbors:
             return None
-        if second in self.galaxy.neighbors[first] or key in self.links or len(self.links) >= self.settings["maximum"]:
+        if second in self.galaxy.neighbors[first] or key in self.links or sum(not link.permanent for link in self.links.values()) >= self.settings["maximum"]:
             return None
         if any(first in pair or second in pair for pair in self.links):
             return None
@@ -102,7 +113,7 @@ class WormholeDirector:
 
     def _spawn(self, now):
         settings = self.settings
-        if not settings or len(self.links) >= settings["maximum"]:
+        if not settings or sum(not link.permanent for link in self.links.values()) >= settings["maximum"]:
             return
         used = {sid for key in self.links for sid in key}
         available = [sid for sid in self.galaxy.neighbors if sid not in used]
@@ -137,6 +148,8 @@ class WormholeDirector:
 
     def planning_window(self, link):
         now = self.galaxy.sim_time
+        if link.permanent:
+            return math.inf
         if link.phase(now) == "closing":
             return max(0.0, link.closes_at - now)
         return max(config.WORMHOLE_CLOSING_WARNING, self.settings["lifetime"][0] - (now - link.opens_at))
@@ -149,14 +162,14 @@ class WormholeDirector:
                 enemy = self.galaxy.systems[remote]
                 if own.owner_id != empire_id or not self.galaxy.diplomacy.hostile(empire_id, enemy.owner_id):
                     continue
-                threats[local] = enemy.ships * config.WORMHOLE_AI_THREAT_FRACTION
+                threats[local] = threats.get(local, 0.0) + enemy.ships * config.WORMHOLE_AI_THREAT_FRACTION
         return threats
 
     def snapshot(self):
         return {
             "difficulty": self.difficulty,
             "next_spawn": None if math.isinf(self.next_spawn) else self.next_spawn,
-            "links": [(link.first, link.second, link.opens_at, link.closes_at) for link in self.links.values()],
+            "links": [(link.first, link.second, link.opens_at, None if link.permanent else link.closes_at) for link in self.links.values()],
             "rng_state": self.rng.getstate(),
         }
 
@@ -173,13 +186,16 @@ class WormholeDirector:
         self.active = {}
         self.graph = None
         now = self.galaxy.sim_time
-        if self.settings:
-            for first, second, opens, closes in state["links"]:
-                if first >= second or first not in self.galaxy.neighbors or second not in self.galaxy.neighbors or second in self.galaxy.neighbors[first] or not math.isfinite(opens) or not math.isfinite(closes) or opens >= closes:
-                    raise ValueError("Invalid saved wormhole")
-                if closes > now:
-                    link = Wormhole(first, second, opens, closes)
-                    self.links[link.key] = link
+        for first, second, opens, closes in state["links"]:
+            permanent = closes is None
+            if not permanent and not self.settings:
+                continue
+            closes = math.inf if permanent else closes
+            if first >= second or first not in self.galaxy.neighbors or second not in self.galaxy.neighbors or second in self.galaxy.neighbors[first] or not math.isfinite(opens) or (not permanent and not math.isfinite(closes)) or opens >= closes:
+                raise ValueError("Invalid saved wormhole")
+            if closes > now:
+                link = Wormhole(first, second, opens, closes)
+                self.links[link.key] = link
         saved_spawn = state.get("next_spawn")
         self.next_spawn = max(now, saved_spawn) if self.settings and saved_spawn is not None else math.inf
         self._set_active(now, repair=False)

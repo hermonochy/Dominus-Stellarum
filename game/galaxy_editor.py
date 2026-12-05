@@ -55,6 +55,7 @@ class GalaxyEditor:
         self.focus: str | None = None
         self.name_input = ""
         self.production_input = ""
+        self.depot_input = "3"
         self.message = "Add systems or generate a random galaxy to begin."
         self.is_error = False
         self.dirty = False
@@ -255,7 +256,7 @@ class GalaxyEditor:
         self.lane_origin = None
         self._sync_fields()
         self._mark_dirty()
-        self._status("System, connected lanes and assigned empire starts removed.")
+        self._status("System, connections, depot and assigned empire starts removed.")
 
     def _fit_view(self) -> None:
         rect = self.canvas
@@ -309,25 +310,37 @@ class GalaxyEditor:
             self._select(hit.id if hit is not None else None)
             if hit is not None:
                 self.dragging = hit.id
-        elif self.mode == "lane":
+        elif self.mode in ("lane", "wormhole"):
             if hit is None:
                 self.lane_origin = None
                 return
             if self.lane_origin is None:
                 self.lane_origin = hit.id
                 self._select(hit.id)
-                self._status("Now click another system to add or remove the hyperlane.")
+                self._status("Now click another system to toggle the connection.")
             elif self.lane_origin != hit.id:
                 try:
-                    added = self.layout.toggle_lane(self.lane_origin, hit.id)
+                    toggle = self.layout.toggle_wormhole if self.mode == "wormhole" else self.layout.toggle_lane
+                    added = toggle(self.lane_origin, hit.id)
                 except ValueError as exc:
                     self._status(str(exc), error=True)
                 else:
                     self._mark_dirty()
-                    self._status("Hyperlane added." if added else "Hyperlane removed.")
+                    label = "Permanent wormhole" if self.mode == "wormhole" else "Hyperlane"
+                    self._status(f"{label} added." if added else f"{label} removed.")
                 self.lane_origin = None
             else:
                 self.lane_origin = None
+        elif self.mode == "depot" and hit is not None:
+            try:
+                count = int(self.depot_input)
+                self.layout.set_depot(hit.id, count)
+            except ValueError:
+                self._status("Enter a nonnegative whole number of nukes.", True)
+                return
+            self._select(hit.id)
+            self._mark_dirty()
+            self._status(f"Depot at {self.layout.system_name(hit)}: {count} nukes." if count else "Depot removed.")
         elif self.mode == "start" and hit is not None:
             if self.empire_index not in self.layout.roster.empires:
                 self._status("Add an empire first.", True)
@@ -342,11 +355,15 @@ class GalaxyEditor:
             self._delete_selected()
 
     def _action(self, action: str) -> None:
-        if action in ("select", "add", "lane", "start", "delete"):
+        if action in ("select", "add", "lane", "start", "delete", "wormhole", "depot"):
             self._commit_production()
             self.focus = None
             self.mode = action
             self.lane_origin = None
+        elif action == "random_depots":
+            self.layout.nuclear_depots = None if self.layout.nuclear_depots is not None else {}
+            self._mark_dirty()
+            self._status("Random depots enabled." if self.layout.nuclear_depots is None else "Manual depots enabled (none placed).")
         elif action == "save":
             self._save()
         elif action == "load":
@@ -401,7 +418,7 @@ class GalaxyEditor:
             self.focus = None
             self._sync_fields()
             return
-        attr = {"filename": "filename", "name": "name_input", "production": "production_input"}[self.focus]
+        attr = {"filename": "filename", "name": "name_input", "production": "production_input", "depot": "depot_input"}[self.focus]
         text = getattr(self, attr)
         if event.key == pygame.K_BACKSPACE:
             text = text[:-1]
@@ -512,8 +529,8 @@ class GalaxyEditor:
                 self._delete_selected()
             elif event.key == pygame.K_f:
                 self._fit_view()
-            elif event.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5):
-                self._action(("select", "add", "lane", "start", "delete")[event.key - pygame.K_1])
+            elif event.key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_4, pygame.K_5, pygame.K_6, pygame.K_7):
+                self._action(("select", "add", "lane", "start", "delete", "wormhole", "depot")[event.key - pygame.K_1])
             elif event.key == pygame.K_TAB:
                 self._action("next_empire")
         elif event.type == pygame.MOUSEWHEEL:
@@ -521,7 +538,7 @@ class GalaxyEditor:
             if self.canvas.collidepoint(pos):
                 self._zoom_at(pos, 1.15 ** event.y)
             elif pos[0] >= self.sidebar_x:
-                self.sidebar_scroll = max(0, min(max(0, 850 - self.screen.get_height()), self.sidebar_scroll - event.y * 48))
+                self.sidebar_scroll = max(0, min(max(0, 1020 - self.screen.get_height()), self.sidebar_scroll - event.y * 48))
         elif event.type == pygame.MOUSEBUTTONDOWN:
             if event.button == 2 or (event.button == 3 and self.canvas.collidepoint(event.pos)):
                 self.panning = True
@@ -531,7 +548,7 @@ class GalaxyEditor:
                 for key, rect in self.fields.items():
                     if rect.collidepoint(event.pos):
                         self._commit_production()
-                        self.focus = key if key == "filename" or self._selected() is not None else None
+                        self.focus = key if key in ("filename", "depot") or self._selected() is not None else None
                         return
                 for rect, action in self.buttons:
                     if rect.collidepoint(event.pos):
@@ -604,7 +621,13 @@ class GalaxyEditor:
         lane_width = max(3, round(self.zoom * 5)) if lane_mode else max(1, round(self.zoom * 3))
         for a, b in self.layout.edges:
             pygame.draw.line(self.screen, lane_color, positions[a], positions[b], lane_width)
-        if self.mode == "lane" and self.lane_origin in positions:
+        wormhole_color = config.WORMHOLE_ACTIVE_COLOR
+        for a, b in self.layout.permanent_wormholes:
+            pygame.draw.line(self.screen, wormhole_color, positions[a], positions[b], 1)
+        for sid in {sid for pair in self.layout.permanent_wormholes for sid in pair}:
+            pygame.draw.circle(self.screen, wormhole_color, positions[sid], 14, 1)
+            pygame.draw.circle(self.screen, wormhole_color, positions[sid], 18, 1)
+        if self.mode in ("lane", "wormhole") and self.lane_origin in positions:
             pygame.draw.line(self.screen, config.SELECTION_COLOR, positions[self.lane_origin], pygame.mouse.get_pos(), 2)
         show_all_labels = self.zoom > 0.70
         starts_by_system = {sid: eid for eid, sid in self.layout.starts.items()}
@@ -622,6 +645,10 @@ class GalaxyEditor:
             pygame.draw.circle(self.screen, config.STAR_CORE_COLOR, (px, py), radius)
             if system.id == self.selected_id:
                 pygame.draw.circle(self.screen, config.SELECTION_COLOR, (px, py), 15, 2)
+            count = (self.layout.nuclear_depots or {}).get(system.id, 0)
+            if count:
+                pygame.draw.rect(self.screen, (255, 181, 75), (px - 5, py + 9, 10, 8), 1)
+                self._text(f"N:{count}", (px + 9, py + 7), (255, 181, 75), self.small_font)
             if show_all_labels or starting_empire is not None or system.id == self.selected_id:
                 color = config.SELECTION_COLOR if system.id == self.selected_id else config.MUTED_TEXT
                 self._text(names[system.id], (px + 11, py - 9), color, self.small_font)
@@ -841,7 +868,7 @@ class GalaxyEditor:
 
     def _draw_sidebar(self) -> None:
         x = self.sidebar_x + 18
-        self.sidebar_scroll = min(self.sidebar_scroll, max(0, 850 - self.screen.get_height()))
+        self.sidebar_scroll = min(self.sidebar_scroll, max(0, 1020 - self.screen.get_height()))
         offset = self.sidebar_scroll
         self.screen.set_clip(pygame.Rect(self.sidebar_x, 0, self.PANEL_WIDTH, self.screen.get_height()))
         self.buttons = []
@@ -854,12 +881,15 @@ class GalaxyEditor:
         self._button("< FILE", "prev_file", pygame.Rect(x, 151 - offset, 141, 30))
         self._button("FILE >", "next_file", pygame.Rect(x + 149, 151 - offset, 141, 30))
         self._button("GENERATE RANDOM GALAXY", "random", pygame.Rect(x, 194 - offset, 290, 37))
-        tool_names = [("1 SELECT", "select"), ("2 ADD STAR", "add"), ("3 HYPERLANE", "lane"), ("4 EMPIRE START", "start"), ("5 DELETE", "delete")]
+        tool_names = [("1 SELECT", "select"), ("2 ADD STAR", "add"), ("3 HYPERLANE", "lane"), ("4 EMPIRE START", "start"), ("5 DELETE", "delete"), ("6 WORMHOLE", "wormhole"), ("7 NUKE DEPOT", "depot")]
         self._text("Tools", (x, 241 - offset), config.MUTED_TEXT, self.small_font)
         for index, (label, action) in enumerate(tool_names):
             row, col = divmod(index, 2)
             rect = pygame.Rect(x + col * 149, 265 + row * 36 - offset, 141, 31)
             self._button(label, action, rect, self.mode == action)
+        self._field("depot", "Depot stock (0 removes)", self.depot_input, x, 410 - offset)
+        self._button("DEPOTS: RANDOM" if self.layout.nuclear_depots is None else "DEPOTS: MANUAL (reset)", "random_depots", pygame.Rect(x, 470 - offset, 290, 30))
+        offset -= 136
         self._text(f"Empires ({len(self.layout.empire_ids())}) - click name to manage", (x, 375 - offset), config.MUTED_TEXT, self.small_font)
         self._button("<", "prev_empire", pygame.Rect(x, 399 - offset, 31, 32))
         self._button(">", "next_empire", pygame.Rect(x + 259, 399 - offset, 31, 32))
@@ -879,7 +909,7 @@ class GalaxyEditor:
         self._button("REMOVE SELECTED", "remove", pygame.Rect(x, 655 - offset, 141, 32))
         self._button("FIT GALAXY", "fit", pygame.Rect(x + 149, 655 - offset, 141, 32))
         self._button("NEW BLANK GALAXY", "new", pygame.Rect(x, 693 - offset, 290, 29))
-        hints = ["Left click: use selected tool", "Select + drag: reposition a star", "Lane: click two stars to toggle", "Start: choose empire, click star", "Right/middle drag: pan   Wheel: zoom", "Ctrl+S: save   Ctrl+O: load   F: fit"]
+        hints = ["Wormhole: click two stars to toggle", "Depot: enter stock, click a star", "Left click: use selected tool", "Select + drag: reposition a star", "Lane: click two stars to toggle", "Start: choose empire, click star", "Right/middle drag: pan   Wheel: zoom", "Ctrl+S: save   Ctrl+O: load   F: fit"]
         for i, hint in enumerate(hints):
             y = 728 + i * 19 - offset
             if y < self.screen.get_height() - 9:

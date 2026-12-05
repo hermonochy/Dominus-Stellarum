@@ -406,7 +406,7 @@ class PlayerController:
         order_desc = f"{self.send_percent}%" if self.use_percent else f"{self.send_count} ships"
         suffix = f", {unavailable} unavailable" if unavailable else ""
         if uses_wormhole:
-            suffix += ", via temporary wormhole"
+            suffix += ", via wormhole"
         self._set_message(
             f"{action} {target.name} from {source_desc} ({order_desc}, {launched_ships} ships, up to {route_hops} hyperlanes{suffix})"
         )

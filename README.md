@@ -79,6 +79,7 @@ You begin with a home system and a fleet. Systems under your control produce shi
 | Action | Control |
 | --- | --- |
 | Select one of your systems | Left mouse button |
+| Toggle selection of one or more systems | Ctrl or Shift + click / drag selection box |
 | Send a fleet to a system | Right mouse button |
 | Pan the view | Drag with middle mouse button / Arrow keys |
 | Toggle a gathering point | Click planet with middle mouse button |
@@ -121,6 +122,8 @@ Relocating is not free of risk. While in transit the command ship can be caught 
 Losing a command ship is a serious blow. All new orders are blocked for 180 simulation seconds—no fleet launches, no nuclear strikes, no gathering-point changes—while a successor takes command and establishes a new capital. 
 
 If you lose your command ship, the consequences are permanent. When the disruption ends, the succession completes: your former empire passes to AI control and the game continues without you. You can watch it fight on, but you can no longer issue orders—and if that empire goes on to conquer the galaxy, the game records it as a defeat. You died, and your empire won without you.
+
+The surviving, unlaunched nuclear arsenal is inherited by the empire controlling the system where a command ship is lost, regardless of who caused its destruction. A ship lost in transit leaves its arsenal at the nearest star; if that star is unoccupied, the missiles form a recoverable depot. A strike on a capital that remains under its original owner preserves that owner's stock. If an empire loses its last system before its replacement command ship is established, its remaining stock passes to the final system's new owner. Missiles already launched continue to their targets.
 
 AI empires face the same risk, and their command ships are handled by the same director: an AI capital quietly relocates toward safer systems whenever it is threatened or when a better-defended world lies further behind the lines. Hunting down an enemy capital therefore takes patience, and enemy capitals are not marked on the map.
 
@@ -189,9 +192,11 @@ The editor allows you to:
 - **Create systems:** Place, move, and delete star systems.
 - **Edit systems:** Assign custom names and production values. Unspecified values use defaults.
 - **Create hyperlanes:** Connect systems with hyperlanes. Hyperlanes cannot cross or overlap.
-- **Manage empires:** Click the empire name in the sidebar to open the scrollable **Manage Empires** window. Add a custom empire or copy any default template, edit existing empires, and remove those you do not want. Edits apply only to this galaxy.
+- **Place permanent wormholes:** Choose **6 WORMHOLE** and click two distinct stars. Repeat the same pair to remove the connection. Cyan lines and rings mark permanent wormholes. They can cross ordinary hyperlanes, open immediately on all difficulties, and never close. Fleets, flagships and missiles use them through normal movement. Random temporary wormholes remain limited to Hard and Brutal.
+- **Place nuclear depots:** Choose **7 NUKE DEPOT**, enter the desired stock in **Depot stock**, and click a star. Orange `N:` markers show authored stocks in the editor. Set the stock to zero and click a star to remove its depot. The first placement switches the map to manual depots, with no additional random stock. The depot mode button switches between random placement and an empty manual list; switching to random clears authored depots. Depots are hidden during play and awarded once to the first owner, including an empire starting on that star.
+- **Manage empires:** Click the empire name in the sidebar to open the scrollable **Manage Empires** window. Add a custom empire or copy any default template, edit existing empires, and remove those you do not want. Edits apply only to this galaxy, never to `config.py`.
 - **Edit personalities and colours:** On the Profile tab, click a field, type its new value and press Enter. Colours use six-digit hexadecimal RGB values (for example `70AAFF`), with a colour preview. All nine personality attributes can be edited independently.
-- **Set initial diplomacy:** The Initial Diplomacy tab edits symmetric starting relationships with every other empire. Values range from -100 to +90; alliances above +90 must be negotiated in-game. 
+- **Set initial diplomacy:** The Initial Diplomacy tab edits symmetric starting relationships with every other empire. Values range from -100 to +90; alliances above +90 must be negotiated in-game. Scroll to access longer lists.
 - **Set empire starting positions:** Select an empire and choose the Empire Start tool, then click a star. Clear an assigned start or use Place Empire Starts to distribute unassigned empires automatically. Removing an empire clears its start and all relationship entries involving it. Each empire needs a distinct starting system.
 - **Generate random galaxies:** Click **GENERATE RANDOM GALAXY**, enter the number of spiral arms and star systems, and generate a galaxy using the same generator as the main game.
 - **Save and load galaxies:** Save your creations as human-readable `.galaxy` files and reopen them for further editing.

@@ -116,7 +116,8 @@ class Galaxy:
         layout.validate(playable=True, empire_indices=self._active_empire_indices)
         self._install_layout(layout)
         self.wormholes.reset()
-        self._place_nuclear_depots()
+        self.wormholes.install_permanent((self._layout_index[a], self._layout_index[b]) for a, b in layout.permanent_wormholes)
+        self._place_nuclear_depots(layout)
         self._create_empires(layout)
         self.diplomacy.initialize(self._active_empire_indices, layout.roster)
         self.alliances.reset()
@@ -158,7 +159,11 @@ class Galaxy:
             system.ships = config.STARTING_SHIPS
             self._claim_depots(system, empire_id)
 
-    def _place_nuclear_depots(self) -> None:
+    def _place_nuclear_depots(self, layout=None) -> None:
+        if layout is not None and layout.nuclear_depots is not None:
+            for sid, count in layout.nuclear_depots.items():
+                self.systems[self._layout_index[sid]].hidden_nukes = count
+            return
         depot_count = max(1, int(len(self.systems) * config.NUCLEAR_DEPOT_CHANCE))
         depot_indices = self.rng.sample(range(len(self.systems)), depot_count)
         for idx in depot_indices:
@@ -892,7 +897,7 @@ class Galaxy:
         detonations: list[Fleet] = []
         surviving_fleets: list[Fleet] = []
         active_wormholes = self.wormholes.active
-        temporary_enabled = self.wormholes.settings is not None
+        temporary_enabled = self.wormholes.settings is not None or bool(self.wormholes.active)
         graph = self.travel_neighbors
         for fleet in self.fleets:
             if not fleet.is_missile and fleet.ships <= config.COMBAT_MIN_SHIPS:

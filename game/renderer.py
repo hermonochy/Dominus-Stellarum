@@ -469,7 +469,7 @@ class Renderer:
                 label = f"CLOSING {math.ceil(link.closes_at - galaxy.sim_time)}s"
             else:
                 color = config.WORMHOLE_ACTIVE_COLOR
-                label = "WORMHOLE OPEN"
+                label = "PERMANENT WORMHOLE" if link.permanent else "WORMHOLE OPEN"
             points = [(int(galaxy.systems[sid].pos.x * zoom + camera["offset_x"]),
                        int(galaxy.systems[sid].pos.y * zoom + camera["offset_y"])) for sid in link.key]
             text = self.tiny_font.render(label, True, color)
@@ -1095,7 +1095,7 @@ class Renderer:
                 phase = link.phase(galaxy.sim_time)
                 seconds = (link.opens_at if phase == "forming" else link.closes_at) - galaxy.sim_time
                 countdown = f" ({max(0, math.ceil(seconds))}s)" if phase != "active" else ""
-                lines.append(f"Wormhole to {galaxy.systems[remote_id].name}: {phase}{countdown}")
+                lines.append(f"Wormhole to {galaxy.systems[remote_id].name}: {'permanent' if link.permanent else phase}{countdown}")
         if system.owner_id is not None and galaxy.command.capital(system.owner_id) == system.id:
             if system.owner_id == config.PLAYER_ID and not galaxy.player_succession_complete:
                 lines.append("YOUR CAPITAL - Command ship docked")

@@ -515,8 +515,8 @@ class AIController:
                 supported = any(node.owner_id == empire_id for node in neighbors)
                 hostile_force = sum(node.ships for node in neighbors if self.galaxy.diplomacy.hostile(empire_id, node.owner_id))
                 risk = preferences.value("risk_tolerance")
-                isolation = 0.0 if supported else config.WORMHOLE_AI_ISOLATION_RATIO * (1.5 - risk)
-                if not supported and remaining < 2.0 * director.travel_time + config.WORMHOLE_AI_RETURN_MARGIN:
+                isolation = 0.0 if supported or link.permanent else config.WORMHOLE_AI_ISOLATION_RATIO * (1.5 - risk)
+                if not supported and not link.permanent and remaining < 2.0 * director.travel_time + config.WORMHOLE_AI_RETURN_MARGIN:
                     isolation *= 1.5
                 required = max(1.0, defenders * max(1.05, preferences.attack_ratio() * (1.15 - 0.3 * willingness)))
                 required += isolation * (preferences.reserve(config.AI_FRONT_LINE_RESERVE) + hostile_force * config.WORMHOLE_AI_NEIGHBOR_THREAT)

@@ -215,6 +215,8 @@ def save_game(
                 for spec in sorted(galaxy.layout.systems, key=lambda item: item.id)
             ],
             "edges": sorted(galaxy.layout.edges),
+            "permanent_wormholes": sorted(galaxy.layout.permanent_wormholes),
+            "nuclear_depots": galaxy.layout.nuclear_depots,
             "starts": galaxy.layout.starts,
             "roster": None if galaxy.layout.roster is None else galaxy.layout.roster.snapshot(),
         },
@@ -415,6 +417,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         layout_starts = {int(key): int(value) for key, value in layout_data["starts"].items()}
         roster_data = layout_data.get("roster")
         saved_layout = GalaxyLayout(layout_specs, layout_edges, layout_starts, EmpireRoster.restore(roster_data) if roster_data is not None else None)
+        saved_layout.permanent_wormholes = {tuple(pair) for pair in layout_data.get("permanent_wormholes", [])}
+        saved_layout.nuclear_depots = layout_data.get("nuclear_depots")
         saved_layout.validate()
 
     config.EMPIRE_COUNT = len(active_empire_indices)

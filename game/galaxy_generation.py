@@ -144,6 +144,8 @@ class GalaxyLayout:
     edges: set[tuple[int, int]] = field(default_factory=set)
     starts: dict[int, int] = field(default_factory=dict)
     roster: EmpireRoster | None = None
+    permanent_wormholes: set[tuple[int, int]] = field(default_factory=set)
+    nuclear_depots: dict[int, int] | None = None
     _name_cache: tuple[tuple[tuple[int, str], ...], dict[int, str]] | None = field(default=None, init=False, repr=False)
 
     def empire_ids(self):
@@ -179,6 +181,13 @@ class GalaxyLayout:
         for first, second in self.edges:
             if first not in known or second not in known or first == second:
                 raise ValueError(f"Invalid hyperlane {first} - {second}")
+        for a, b in self.permanent_wormholes:
+            if a not in known or b not in known or a >= b or (a, b) in self.edges or (b, a) in self.edges:
+                raise ValueError(f"Invalid permanent wormhole {a} - {b}")
+        if self.nuclear_depots is not None:
+            for sid, count in self.nuclear_depots.items():
+                if sid not in known or type(count) is not int or count <= 0:
+                    raise ValueError("Nuclear depots require a valid system and positive integer stock")
         positions = {system.id: (system.x, system.y) for system in self.systems}
         lane_index = LaneIndex(positions, config.LANE_BRIDGE_MAX)
         for edge in self.edges:
@@ -230,6 +239,30 @@ class GalaxyLayout:
         self.systems = [system for system in self.systems if system.id != system_id]
         self.edges = {edge for edge in self.edges if system_id not in edge}
         self.starts = {empire: sid for empire, sid in self.starts.items() if sid != system_id}
+        self.permanent_wormholes = {edge for edge in self.permanent_wormholes if system_id not in edge}
+        if self.nuclear_depots is not None:
+            self.nuclear_depots.pop(system_id, None)
+
+    def toggle_wormhole(self, first: int, second: int) -> bool:
+        key = tuple(sorted((first, second)))
+        if key in self.permanent_wormholes:
+            self.permanent_wormholes.remove(key)
+            return False
+        known = {system.id for system in self.systems}
+        if first == second or not set(key) <= known or key in self.edges or key[::-1] in self.edges:
+            raise ValueError("Choose two distinct systems without a direct hyperlane")
+        self.permanent_wormholes.add(key)
+        return True
+
+    def set_depot(self, system_id: int, count: int) -> None:
+        if system_id not in {system.id for system in self.systems} or type(count) is not int or count < 0:
+            raise ValueError("Choose a valid system and a nonnegative whole number")
+        if self.nuclear_depots is None:
+            self.nuclear_depots = {}
+        if count:
+            self.nuclear_depots[system_id] = count
+        else:
+            self.nuclear_depots.pop(system_id, None)
 
     def lane_crosses(self, first: int, second: int, positions=None, ignore=None, candidate_edges=None) -> bool:
         if positions is None:
@@ -280,6 +313,8 @@ class GalaxyLayout:
         if edge in self.edges:
             self.edges.remove(edge)
             return False
+        if edge in self.permanent_wormholes:
+            raise ValueError("Remove the permanent wormhole first")
         if self.lane_crosses(first, second):
             raise ValueError("Hyperlane would overlap or cross an existing hyperlane")
         self.edges.add(edge)
@@ -351,6 +386,12 @@ def save_galaxy(layout: GalaxyLayout, path: str | Path) -> Path:
         lines.append(f"lane {first} {second}")
     if layout.edges:
         lines.append("")
+    for first, second in sorted(layout.permanent_wormholes):
+        lines.append(f"wormhole {first} {second}")
+    if layout.nuclear_depots is not None:
+        lines.append("depots manual")
+        for sid, count in sorted(layout.nuclear_depots.items()):
+            lines.append(f"depot {sid} {count}")
     for empire, sid in sorted(layout.starts.items()):
         lines.append(f"start {empire} {sid}")
     destination.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -406,6 +447,21 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
                 if first == second:
                     raise ValueError("A lane cannot connect a system to itself")
                 layout.edges.add(tuple(sorted((first, second))))
+                current = None
+            elif kind == "wormhole" and version == 2 and len(args) == 2:
+                pair = tuple(sorted(map(int, args)))
+                if pair in layout.permanent_wormholes:
+                    raise ValueError("Duplicate wormhole")
+                layout.permanent_wormholes.add(pair)
+                current = None
+            elif kind == "depots" and version == 2 and args == ["manual"] and layout.nuclear_depots is None:
+                layout.nuclear_depots = {}
+                current = None
+            elif kind == "depot" and version == 2 and len(args) == 2 and layout.nuclear_depots is not None:
+                sid, count = map(int, args)
+                if sid in layout.nuclear_depots:
+                    raise ValueError("Duplicate nuclear depot")
+                layout.nuclear_depots[sid] = count
                 current = None
             elif kind == "start" and len(args) == 2:
                 if version == 2:
