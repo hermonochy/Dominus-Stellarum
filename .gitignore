@@ -2,4 +2,6 @@ game/__pycache__/*
 __pycache__/*
 venv/*
 saves/*.galaxy
-galaxies/*.galaxy
+galaxies/*
+!galaxies/Body.galaxy
+!galaxies/Earth.galaxy

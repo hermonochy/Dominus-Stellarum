@@ -1,0 +1,3097 @@
+galaxy 2
+
+next_empire_id 16
+empire '{"id":0,"name":"United States","color":[65,125,240],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":1,"name":"Canada","color":[235,65,75],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":2,"name":"Brazil","color":[55,190,90],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":3,"name":"United Kingdom","color":[155,100,235],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":4,"name":"France","color":[65,190,220],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":5,"name":"Russia","color":[210,110,60],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":6,"name":"China","color":[230,190,55],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":7,"name":"India","color":[245,140,55],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":8,"name":"Australia","color":[70,190,165],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":9,"name":"South Africa","color":[170,140,75],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":10,"name":"Japan","color":[245,105,165],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":11,"name":"Egypt","color":[180,180,90],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":12,"name":"Indonesia","color":[180,85,110],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":13,"name":"Mexico","color":[75,175,120],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":14,"name":"Argentina","color":[100,170,245],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":15,"name":"Germany","color":[180,180,190],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+relation 0 1 -25.0
+relation 0 2 -25.0
+relation 0 3 -25.0
+relation 0 4 -25.0
+relation 0 5 -25.0
+relation 0 6 -25.0
+relation 0 7 -25.0
+relation 0 8 -25.0
+relation 0 9 -25.0
+relation 0 10 -25.0
+relation 0 11 -25.0
+relation 0 12 -25.0
+relation 0 13 -25.0
+relation 0 14 -25.0
+relation 0 15 -25.0
+relation 1 2 -25.0
+relation 1 3 -25.0
+relation 1 4 -25.0
+relation 1 5 -25.0
+relation 1 6 -25.0
+relation 1 7 -25.0
+relation 1 8 -25.0
+relation 1 9 -25.0
+relation 1 10 -25.0
+relation 1 11 -25.0
+relation 1 12 -25.0
+relation 1 13 -25.0
+relation 1 14 -25.0
+relation 1 15 -25.0
+relation 2 3 -25.0
+relation 2 4 -25.0
+relation 2 5 -25.0
+relation 2 6 -25.0
+relation 2 7 -25.0
+relation 2 8 -25.0
+relation 2 9 -25.0
+relation 2 10 -25.0
+relation 2 11 -25.0
+relation 2 12 -25.0
+relation 2 13 -25.0
+relation 2 14 -25.0
+relation 2 15 -25.0
+relation 3 4 -25.0
+relation 3 5 -25.0
+relation 3 6 -25.0
+relation 3 7 -25.0
+relation 3 8 -25.0
+relation 3 9 -25.0
+relation 3 10 -25.0
+relation 3 11 -25.0
+relation 3 12 -25.0
+relation 3 13 -25.0
+relation 3 14 -25.0
+relation 3 15 -25.0
+relation 4 5 -25.0
+relation 4 6 -25.0
+relation 4 7 -25.0
+relation 4 8 -25.0
+relation 4 9 -25.0
+relation 4 10 -25.0
+relation 4 11 -25.0
+relation 4 12 -25.0
+relation 4 13 -25.0
+relation 4 14 -25.0
+relation 4 15 -25.0
+relation 5 6 -25.0
+relation 5 7 -25.0
+relation 5 8 -25.0
+relation 5 9 -25.0
+relation 5 10 -25.0
+relation 5 11 -25.0
+relation 5 12 -25.0
+relation 5 13 -25.0
+relation 5 14 -25.0
+relation 5 15 -25.0
+relation 6 7 -25.0
+relation 6 8 -25.0
+relation 6 9 -25.0
+relation 6 10 -25.0
+relation 6 11 -25.0
+relation 6 12 -25.0
+relation 6 13 -25.0
+relation 6 14 -25.0
+relation 6 15 -25.0
+relation 7 8 -25.0
+relation 7 9 -25.0
+relation 7 10 -25.0
+relation 7 11 -25.0
+relation 7 12 -25.0
+relation 7 13 -25.0
+relation 7 14 -25.0
+relation 7 15 -25.0
+relation 8 9 -25.0
+relation 8 10 -25.0
+relation 8 11 -25.0
+relation 8 12 -25.0
+relation 8 13 -25.0
+relation 8 14 -25.0
+relation 8 15 -25.0
+relation 9 10 -25.0
+relation 9 11 -25.0
+relation 9 12 -25.0
+relation 9 13 -25.0
+relation 9 14 -25.0
+relation 9 15 -25.0
+relation 10 11 -25.0
+relation 10 12 -25.0
+relation 10 13 -25.0
+relation 10 14 -25.0
+relation 10 15 -25.0
+relation 11 12 -25.0
+relation 11 13 -25.0
+relation 11 14 -25.0
+relation 11 15 -25.0
+relation 12 13 -25.0
+relation 12 14 -25.0
+relation 12 15 -25.0
+relation 13 14 -25.0
+relation 13 15 -25.0
+relation 14 15 -25.0
+
+system 0 -539.28 -311.2
+    name Washington
+    production 0.235
+
+system 1 -529.9 -363.36
+    name Ottawa
+    production 0.195
+
+system 2 -335.3 126.4
+    name Brasilia
+    production 0.195
+
+system 3 -0.84 -412
+    name London
+    production 0.265
+
+system 4 16.45 -390.88
+    name Paris
+    production 0.265
+
+system 5 263.34 -446
+    name Moscow
+    production 0.235
+
+system 6 814.8 -319.2
+    name Beijing
+    production 0.265
+
+system 7 540.4 -228.8
+    name 'New Delhi'
+    production 0.235
+
+system 8 1043.91 282.24
+    name Canberra
+    production 0.195
+
+system 9 197.4 206
+    name Pretoria
+    production 0.195
+
+system 10 977.83 -285.44
+    name Tokyo
+    production 0.265
+
+system 11 218.68 -240.32
+    name Cairo
+    production 0.195
+
+system 12 747.95 49.6
+    name Jakarta
+    production 0.235
+
+system 13 -693.91 -155.44
+    name 'Mexico City'
+    production 0.235
+
+system 14 -408.66 276.8
+    name 'Buenos Aires'
+    production 0.235
+
+system 15 93.8 -420.16
+    name Berlin
+    production 0.235
+
+system 16 387.1 -202.4
+    name Dubai
+    production 0.235
+
+system 17 484.4 -276.133
+    name Kabul
+    production 0.095
+
+system 18 -432.6 -136.4
+    name 'St Johns'
+    production 0.095
+
+system 19 138.833 -330.667
+    name Tirana
+    production 0.095
+
+system 20 311.5 -321.467
+    name Yerevan
+    production 0.145
+
+system 21 92.633 70.4
+    name Luanda
+    production 0.145
+
+system 22 -449.283 251.2
+    name Cordoba
+    production 0.145
+
+system 23 -457.917 198.267
+    name Salta
+    production 0.095
+
+system 24 -456.517 214.533
+    name 'San Miguel de Tucuman'
+    production 0.095
+
+system 25 -460.483 227.733
+    name 'San Fernando del Valle de Catamarca'
+    production 0.095
+
+system 26 -479.617 252.267
+    name 'San Juan'
+    production 0.095
+
+system 27 -464.45 266.533
+    name 'San Luis'
+    production 0.095
+
+system 28 -484.517 413.067
+    name 'Rio Gallegos'
+    production 0.095
+
+system 29 -478.1 438.4
+    name Ushuaia
+    production 0.095
+
+system 30 114.333 -385.733
+    name Vienna
+    production 0.195
+
+system 31 1031.22 343.067
+    name Hobart
+    production 0.145
+
+system 32 1014.77 302.533
+    name Melbourne
+    production 0.195
+
+system 33 1058.52 270.933
+    name Sydney
+    production 0.235
+
+system 34 990.15 255.6
+    name 'Broken Hill'
+    production 0.095
+
+system 35 1071.23 219.733
+    name Brisbane
+    production 0.195
+
+system 36 970.083 279.333
+    name Adelaide
+    production 0.145
+
+system 37 915.833 99.733
+    name Darwin
+    production 0.145
+
+system 38 810.95 255.6
+    name Perth
+    production 0.195
+
+system 39 902.067 253.733
+    name Eucla
+    production 0.045
+
+system 40 -489.767 -100
+    name Oranjestad
+    production 0.095
+
+system 41 348.95 -323.067
+    name Baku
+    production 0.145
+
+system 42 128.917 -350.933
+    name Sarajevo
+    production 0.095
+
+system 43 -417.317 -104.8
+    name Bridgetown
+    production 0.095
+
+system 44 632.917 -189.733
+    name Dhaka
+    production 0.195
+
+system 45 30.333 -406.667
+    name Brussels
+    production 0.195
+
+system 46 -10.617 -98.933
+    name Ouagadougou
+    production 0.095
+
+system 47 163.217 -341.467
+    name Sofia
+    production 0.145
+
+system 48 354.083 -211.067
+    name Manama
+    production 0.195
+
+system 49 205.567 27.067
+    name Bujumbura
+    production 0.095
+
+system 50 18.317 -51.867
+    name Porto-Novo
+    production 0.095
+
+system 51 -453.367 -258.267
+    name Hamilton
+    production 0.095
+
+system 52 804.417 -39.467
+    name 'Bandar Seri Begawan'
+    production 0.145
+
+system 53 -477.05 132
+    name 'La Paz'
+    production 0.145
+
+system 54 -226.917 30.8
+    name 'Vila dos Remedios'
+    production 0.045
+
+system 55 -339.383 11.6
+    name Belem
+    production 0.145
+
+system 56 -269.5 29.733
+    name Fortaleza
+    production 0.145
+
+system 57 -244.3 64.4
+    name Recife
+    production 0.145
+
+system 58 -337.4 57.6
+    name Araguaina
+    production 0.095
+
+system 59 -250.017 77.333
+    name Maceio
+    production 0.095
+
+system 60 -269.617 103.867
+    name Salvador
+    production 0.145
+
+system 61 -326.317 188.267
+    name 'Sao Paulo'
+    production 0.235
+
+system 62 -382.317 163.6
+    name 'Campo Grande'
+    production 0.095
+
+system 63 -392.583 124.667
+    name Cuiaba
+    production 0.095
+
+system 64 -384.067 19.467
+    name Santarem
+    production 0.095
+
+system 65 -447.3 70.133
+    name 'Porto Velho'
+    production 0.095
+
+system 66 -424.667 -22.533
+    name 'Boa Vista'
+    production 0.095
+
+system 67 -420.117 25.067
+    name Manaus
+    production 0.145
+
+system 68 -489.067 53.333
+    name Eirunepe
+    production 0.045
+
+system 69 -474.6 79.733
+    name 'Rio Branco'
+    production 0.095
+
+system 70 -541.45 -200.667
+    name Nassau
+    production 0.095
+
+system 71 627.55 -219.733
+    name Thimphu
+    production 0.095
+
+system 72 181.417 197.2
+    name Gaborone
+    production 0.095
+
+system 73 192.967 -431.2
+    name Minsk
+    production 0.145
+
+system 74 -617.4 -140
+    name 'Belize City'
+    production 0.095
+
+system 75 -445.2 -357.2
+    name Halifax
+    production 0.145
+
+system 76 -419.65 -369.6
+    name 'Glace Bay'
+    production 0.095
+
+system 77 -453.483 -368.8
+    name Moncton
+    production 0.095
+
+system 78 -422.917 -426.667
+    name 'Happy Valley-Goose Bay'
+    production 0.095
+
+system 79 -399.817 -411.333
+    name Blanc-Sablon
+    production 0.045
+
+system 80 -555.683 -349.2
+    name Toronto
+    production 0.235
+
+system 81 -479.267 -509.867
+    name Iqaluit
+    production 0.045
+
+system 82 -641.352 -390.069
+    name Atikokan
+    production 0.045
+
+system 83 -680.05 -399.067
+    name Winnipeg
+    production 0.145
+
+system 84 -663.804 -597.564
+    name Resolute
+    production 0.045
+
+system 85 -644.581 -502.533
+    name 'Rankin Inlet'
+    production 0.045
+
+system 86 -732.55 -403.2
+    name Regina
+    production 0.145
+
+system 87 -754.833 -402.267
+    name 'Swift Current'
+    production 0.095
+
+system 88 -794.267 -428.4
+    name Edmonton
+    production 0.195
+
+system 89 -735.369 -552.911
+    name 'Cambridge Bay'
+    production 0.045
+
+system 90 -936.017 -546.798
+    name Inuvik
+    production 0.045
+
+system 91 -861.817 -394.133
+    name Vancouver
+    production 0.195
+
+system 92 -815.617 -392.8
+    name Creston
+    production 0.095
+
+system 93 -841.633 -446.133
+    name 'Dawson Creek'
+    production 0.095
+
+system 94 -858.9 -470.4
+    name 'Fort Nelson'
+    production 0.045
+
+system 95 -945.35 -485.733
+    name Whitehorse
+    production 0.065
+
+system 96 -975.917 -512.533
+    name 'Dawson City'
+    production 0.045
+
+system 97 107.1 34.4
+    name Kinshasa
+    production 0.145
+
+system 98 192.267 93.333
+    name Lubumbashi
+    production 0.095
+
+system 99 130.083 -34.933
+    name Bangui
+    production 0.095
+
+system 100 59.733 -379.067
+    name Zurich
+    production 0.195
+
+system 101 -28.233 -42.533
+    name Abidjan
+    production 0.145
+
+system 102 -494.667 267.6
+    name Santiago
+    production 0.195
+
+system 103 -504.467 364.533
+    name Coyhaique
+    production 0.095
+
+system 104 -496.417 425.2
+    name 'Punta Arenas'
+    production 0.095
+
+system 105 -766.033 217.2
+    name 'Hanga Roa'
+    production 0.045
+
+system 106 67.9 -32.4
+    name Douala
+    production 0.145
+
+system 107 850.267 -249.867
+    name Shanghai
+    production 0.265
+
+system 108 613.083 -350.4
+    name Urumqi
+    production 0.145
+
+system 109 -518.583 -36.8
+    name Bogota
+    production 0.195
+
+system 110 -588.583 -79.467
+    name 'San Jose'
+    production 0.145
+
+system 111 -576.567 -185.067
+    name Havana
+    production 0.145
+
+system 112 -164.617 -119.333
+    name Praia
+    production 0.095
+
+system 113 233.567 -281.333
+    name Nicosia
+    production 0.145
+
+system 114 101.033 -400.667
+    name Prague
+    production 0.195
+
+system 115 302.05 -92.8
+    name Djibouti
+    production 0.095
+
+system 116 88.083 -445.333
+    name Copenhagen
+    production 0.195
+
+system 117 -429.8 -122.4
+    name Roseau
+    production 0.095
+
+system 118 -489.3 -147.733
+    name 'Santo Domingo'
+    production 0.145
+
+system 119 21.35 -294.267
+    name Algiers
+    production 0.145
+
+system 120 -558.833 17.333
+    name Guayaquil
+    production 0.145
+
+system 121 -627.2 7.2
+    name 'Puerto Baquerizo Moreno'
+    production 0.045
+
+system 122 173.25 -475.333
+    name Tallinn
+    production 0.145
+
+system 123 -92.4 -217.2
+    name Laayoune
+    production 0.095
+
+system 124 272.183 -122.667
+    name Asmara
+    production 0.095
+
+system 125 -25.783 -323.2
+    name Madrid
+    production 0.235
+
+system 126 -37.217 -287.067
+    name Ceuta
+    production 0.095
+
+system 127 -107.8 -224.8
+    name 'Las Palmas'
+    production 0.095
+
+system 128 270.9 -72.267
+    name 'Addis Ababa'
+    production 0.145
+
+system 129 1248.92 145.067
+    name Suva
+    production 0.095
+
+system 130 -404.95 413.6
+    name Stanley
+    production 0.045
+
+system 131 -47.367 -496.133
+    name Torshavn
+    production 0.065
+
+system 132 66.15 -3.067
+    name Libreville
+    production 0.095
+
+system 133 -432.25 -96.4
+    name 'St Georges'
+    production 0.095
+
+system 134 -366.333 -39.467
+    name Cayenne
+    production 0.095
+
+system 135 -1.517 -44.4
+    name Accra
+    production 0.145
+
+system 136 -362.133 -513.467
+    name Nuuk
+    production 0.065
+
+system 137 -130.667 -614.133
+    name Danmarkshavn
+    production 0.045
+
+system 138 -153.767 -563.867
+    name Ittoqqortoormiit
+    production 0.045
+
+system 139 -481.483 -612.533
+    name Qaanaaq
+    production 0.045
+
+system 140 -116.55 -107.733
+    name Banjul
+    production 0.095
+
+system 141 -96.017 -76.133
+    name Conakry
+    production 0.095
+
+system 142 166.017 -303.733
+    name Athens
+    production 0.195
+
+system 143 -633.617 -117.067
+    name 'Guatemala City'
+    production 0.145
+
+system 144 -109.083 -94.8
+    name Bissau
+    production 0.095
+
+system 145 -407.167 -54.4
+    name Georgetown
+    production 0.095
+
+system 146 799.05 -178.267
+    name 'Hong Kong'
+    production 0.235
+
+system 147 -610.517 -112.8
+    name Tegucigalpa
+    production 0.095
+
+system 148 111.767 -366.4
+    name Zagreb
+    production 0.145
+
+system 149 -506.333 -148.267
+    name Port-au-Prince
+    production 0.145
+
+system 150 133.583 -380
+    name Budapest
+    production 0.195
+
+system 151 765.333 0.267
+    name Pontianak
+    production 0.145
+
+system 152 835.8 40.933
+    name Makassar
+    production 0.145
+
+system 153 984.9 20.267
+    name Jayapura
+    production 0.095
+
+system 154 -43.75 -426.667
+    name Dublin
+    production 0.195
+
+system 155 246.567 -254.244
+    name Jerusalem
+    production 0.195
+
+system 156 618.567 -180.267
+    name Kolkata
+    production 0.195
+
+system 157 310.917 -266.8
+    name Baghdad
+    production 0.195
+
+system 158 360.033 -285.333
+    name Tehran
+    production 0.195
+
+system 159 -152.95 -513.2
+    name Reykjavik
+    production 0.065
+
+system 160 87.383 -335.2
+    name Rome
+    production 0.195
+
+system 161 -537.553 -143.744
+    name Kingston
+    production 0.145
+
+system 162 257.717 10.267
+    name Nairobi
+    production 0.195
+
+system 163 522.2 -343.2
+    name Bishkek
+    production 0.095
+
+system 164 734.417 -92.4
+    name 'Phnom Penh'
+    production 0.145
+
+system 165 302.867 93.467
+    name Moroni
+    production 0.095
+
+system 166 880.25 -312.133
+    name Pyongyang
+    production 0.095
+
+system 167 888.767 -300.4
+    name Seoul
+    production 0.265
+
+system 168 335.883 -234.667
+    name 'Kuwait City'
+    production 0.195
+
+system 169 -569.683 -154.4
+    name 'George Town'
+    production 0.145
+
+system 170 538.65 -346
+    name Almaty
+    production 0.145
+
+system 171 458.267 -358.4
+    name Kyzylorda
+    production 0.095
+
+system 172 445.317 -425.6
+    name Kostanay
+    production 0.095
+
+system 173 400.167 -402.267
+    name Aktobe
+    production 0.095
+
+system 174 351.867 -356.133
+    name Aktau
+    production 0.095
+
+system 175 363.533 -376.933
+    name Atyrau
+    production 0.095
+
+system 176 359.45 -409.733
+    name Oral
+    production 0.095
+
+system 177 718.2 -143.733
+    name Vientiane
+    production 0.145
+
+system 178 248.5 -271.067
+    name Beirut
+    production 0.145
+
+system 179 558.95 -55.467
+    name Colombo
+    production 0.145
+
+system 180 -75.483 -50.4
+    name Monrovia
+    production 0.095
+
+system 181 192.5 235.733
+    name Maseru
+    production 0.095
+
+system 182 177.217 -437.467
+    name Vilnius
+    production 0.145
+
+system 183 43.05 -396.8
+    name Luxembourg
+    production 0.145
+
+system 184 168.7 -455.6
+    name Riga
+    production 0.145
+
+system 185 92.283 -263.2
+    name Tripoli
+    production 0.145
+
+system 186 -53.083 -269.2
+    name Casablanca
+    production 0.145
+
+system 187 201.833 -376
+    name Chisinau
+    production 0.095
+
+system 188 332.617 151.333
+    name Antananarivo
+    production 0.095
+
+system 189 -56 -101.2
+    name Bamako
+    production 0.095
+
+system 190 673.167 -134.267
+    name Yangon
+    production 0.145
+
+system 191 748.183 -383.333
+    name Ulaanbaatar
+    production 0.145
+
+system 192 641.55 -384.133
+    name Khovd
+    production 0.095
+
+system 193 -111.65 -144.8
+    name Nouakchott
+    production 0.095
+
+system 194 101.617 -287.2
+    name Valletta
+    production 0.095
+
+system 195 402.5 161.333
+    name 'Port Louis'
+    production 0.145
+
+system 196 514.5 -33.333
+    name Male
+    production 0.095
+
+system 197 245 126.267
+    name Blantyre
+    production 0.095
+
+system 198 -607.367 -168.667
+    name Cancun
+    production 0.145
+
+system 199 -627.317 -167.733
+    name Merida
+    production 0.145
+
+system 200 -702.217 -205.333
+    name Monterrey
+    production 0.195
+
+system 201 -682.5 -206.667
+    name Matamoros
+    production 0.095
+
+system 202 -742.583 -229.067
+    name Chihuahua
+    production 0.145
+
+system 203 -745.383 -253.867
+    name 'Ciudad Juarez'
+    production 0.145
+
+system 204 -730.917 -236.533
+    name Ojinaga
+    production 0.095
+
+system 205 -744.917 -185.733
+    name Mazatlan
+    production 0.095
+
+system 206 -736.75 -166.4
+    name 'Puerto Vallarta'
+    production 0.095
+
+system 207 -776.767 -232.533
+    name Hermosillo
+    production 0.145
+
+system 208 -819.117 -260.267
+    name Tijuana
+    production 0.145
+
+system 209 711.9 -25.333
+    name 'Kuala Lumpur'
+    production 0.195
+
+system 210 772.333 -12.4
+    name Kuching
+    production 0.145
+
+system 211 228.083 207.733
+    name Maputo
+    production 0.145
+
+system 212 119.7 180.533
+    name Windhoek
+    production 0.095
+
+system 213 1165.15 178.133
+    name Noumea
+    production 0.095
+
+system 214 14.817 -108.133
+    name Niamey
+    production 0.095
+
+system 215 -603.983 -97.2
+    name Managua
+    production 0.095
+
+system 216 75.25 -479.333
+    name Oslo
+    production 0.195
+
+system 217 597.217 -221.733
+    name Kathmandu
+    production 0.145
+
+system 218 1223.37 294.933
+    name Auckland
+    production 0.195
+
+system 219 410.083 -188.8
+    name Muscat
+    production 0.195
+
+system 220 -556.733 -71.733
+    name 'Panama City'
+    production 0.145
+
+system 221 -539.35 96.4
+    name Lima
+    production 0.195
+
+system 222 1030.17 76
+    name 'Port Moresby'
+    production 0.145
+
+system 223 1088.97 49.733
+    name Buka
+    production 0.045
+
+system 224 846.774 -116.693
+    name Manila
+    production 0.195
+
+system 225 469.35 -198.933
+    name Karachi
+    production 0.195
+
+system 226 147 -418
+    name Warsaw
+    production 0.195
+
+system 227 -394.333 -376.4
+    name Miquelon
+    production 0.045
+
+system 228 -63.933 -309.733
+    name Lisbon
+    production 0.195
+
+system 229 -118.3 -261.067
+    name Funchal
+    production 0.095
+
+system 230 -179.667 -301.867
+    name 'Ponta Delgada'
+    production 0.095
+
+system 231 -403.667 202.133
+    name Asuncion
+    production 0.145
+
+system 232 388.267 166.933
+    name Saint-Denis
+    production 0.095
+
+system 233 182.7 -355.467
+    name Bucharest
+    production 0.195
+
+system 234 143.5 -358.667
+    name Belgrade
+    production 0.145
+
+system 235 143.5 -437.733
+    name Kaliningrad
+    production 0.095
+
+system 236 238.7 -359.6
+    name Simferopol
+    production 0.095
+
+system 237 347.55 -468.8
+    name Kirov
+    production 0.095
+
+system 238 310.917 -389.867
+    name Volgograd
+    production 0.145
+
+system 239 336.35 -370.8
+    name Astrakhan
+    production 0.095
+
+system 240 322.233 -412.533
+    name Saratov
+    production 0.095
+
+system 241 338.8 -434.667
+    name Ulyanovsk
+    production 0.095
+
+system 242 351.05 -425.6
+    name Samara
+    production 0.145
+
+system 243 424.2 -454.8
+    name Yekaterinburg
+    production 0.145
+
+system 244 513.8 -440
+    name Omsk
+    production 0.145
+
+system 245 580.417 -440.267
+    name Novosibirsk
+    production 0.145
+
+system 246 586.25 -426.933
+    name Barnaul
+    production 0.095
+
+system 247 594.767 -452
+    name Tomsk
+    production 0.095
+
+system 248 609.817 -430
+    name Novokuznetsk
+    production 0.095
+
+system 249 649.833 -448.133
+    name Krasnoyarsk
+    production 0.145
+
+system 250 730.333 -418.133
+    name Irkutsk
+    production 0.145
+
+system 251 794.267 -416.4
+    name Chita
+    production 0.095
+
+system 252 907.667 -496
+    name Yakutsk
+    production 0.065
+
+system 253 948.877 -501.251
+    name Khandyga
+    production 0.045
+
+system 254 923.533 -345.333
+    name Vladivostok
+    production 0.145
+
+system 255 1002.59 -516.482
+    name Ust-Nera
+    production 0.045
+
+system 256 1055.6 -476.533
+    name Magadan
+    production 0.095
+
+system 257 998.9 -375.733
+    name Yuzhno-Sakhalinsk
+    production 0.095
+
+system 258 1076.02 -539.733
+    name Srednekolymsk
+    production 0.045
+
+system 259 1110.55 -424.133
+    name Petropavlovsk-Kamchatsky
+    production 0.095
+
+system 260 1242.38 -518
+    name Anadyr
+    production 0.045
+
+system 261 327.017 -197.067
+    name Riyadh
+    production 0.195
+
+system 262 1121.4 76.267
+    name Honiara
+    production 0.095
+
+system 263 388.267 37.333
+    name Victoria
+    production 0.095
+
+system 264 227.733 -124.8
+    name Khartoum
+    production 0.145
+
+system 265 126.35 -474.667
+    name Stockholm
+    production 0.195
+
+system 266 726.95 -10.267
+    name Singapore
+    production 0.265
+
+system 267 317.567 -16.533
+    name Mogadishu
+    production 0.095
+
+system 268 -386.167 -46.667
+    name Paramaribo
+    production 0.095
+
+system 269 221.317 -38.8
+    name Juba
+    production 0.095
+
+system 270 47.133 -2.667
+    name 'Sao Tome'
+    production 0.095
+
+system 271 -497.933 -171.733
+    name 'Cockburn Town'
+    production 0.045
+
+system 272 105.35 -96.933
+    name NDjamena
+    production 0.095
+
+system 273 703.617 -110
+    name Bangkok
+    production 0.235
+
+system 274 481.6 -308.667
+    name Dushanbe
+    production 0.095
+
+system 275 879.083 68.4
+    name Dili
+    production 0.095
+
+system 276 408.683 -303.6
+    name Ashgabat
+    production 0.095
+
+system 277 71.283 -294.4
+    name Tunis
+    production 0.145
+
+system 278 202.767 -328.133
+    name Istanbul
+    production 0.235
+
+system 279 850.5 -200.4
+    name Taipei
+    production 0.235
+
+system 280 274.983 54.4
+    name 'Dar es Salaam'
+    production 0.145
+
+system 281 213.617 -403.467
+    name Kyiv
+    production 0.145
+
+system 282 226.917 -2.533
+    name Kampala
+    production 0.145
+
+system 283 -518.045 -325.713
+    name 'New York'
+    production 0.265
+
+system 284 -581.321 -338.651
+    name Detroit
+    production 0.195
+
+system 285 -600.316 -306.033
+    name Louisville
+    production 0.195
+
+system 286 -593.944 -294.638
+    name Monticello
+    production 0.095
+
+system 287 -606.221 -328.411
+    name Winamac
+    production 0.095
+
+system 288 -613.299 -360.862
+    name Menominee
+    production 0.095
+
+system 289 -709.094 -376.931
+    name Center
+    production 0.095
+
+system 290 -734.889 -317.913
+    name Denver
+    production 0.195
+
+system 291 -813.418 -348.909
+    name Boise
+    production 0.145
+
+system 292 -784.513 -267.587
+    name Phoenix
+    production 0.195
+
+system 293 -827.699 -272.418
+    name 'Los Angeles'
+    production 0.265
+
+system 294 -1049.3 -489.744
+    name Anchorage
+    production 0.065
+
+system 295 -940.938 -466.416
+    name Juneau
+    production 0.095
+
+system 296 -921.035 -441.016
+    name Metlakatla
+    production 0.045
+
+system 297 -978.091 -476.376
+    name Yakutat
+    production 0.045
+
+system 298 -1157.85 -516.009
+    name Nome
+    production 0.045
+
+system 299 -1236.61 -415.04
+    name Adak
+    production 0.045
+
+system 300 -393.488 279.273
+    name Montevideo
+    production 0.145
+
+system 301 467.6 -317.333
+    name Samarkand
+    production 0.095
+
+system 302 485.1 -330.667
+    name Tashkent
+    production 0.145
+
+system 303 -468.533 -84
+    name Caracas
+    production 0.145
+
+system 304 746.667 -86
+    name 'Ho Chi Minh City'
+    production 0.195
+
+system 305 1178.92 141.333
+    name 'Port Vila'
+    production 0.095
+
+system 306 316.4 -102
+    name Aden
+    production 0.095
+
+system 307 316.633 102.267
+    name Mamoudzou
+    production 0.095
+
+system 308 197.983 123.333
+    name Lusaka
+    production 0.145
+
+system 309 217.35 142.667
+    name Harare
+    production 0.145
+
+system 310 -613.41 -335.04
+    name Chicago
+    production 0.265
+
+system 311 -652.89 -359.84
+    name Minneapolis
+    production 0.195
+
+system 312 -662.06 -312.8
+    name 'Kansas City'
+    production 0.195
+
+system 313 -631.4 -309.04
+    name 'St Louis'
+    production 0.195
+
+system 314 -783.23 -326.08
+    name 'Salt Lake City'
+    production 0.195
+
+system 315 -497.42 -338.88
+    name Boston
+    production 0.235
+
+system 316 -526.12 -319.6
+    name Philadelphia
+    production 0.235
+
+system 317 -561.33 -206.08
+    name Miami
+    production 0.195
+
+system 318 -590.73 -270
+    name Atlanta
+    production 0.235
+
+system 319 -677.6 -262.24
+    name Dallas
+    production 0.235
+
+system 320 -667.59 -238.08
+    name Houston
+    production 0.235
+
+system 321 -856.31 -380.88
+    name Seattle
+    production 0.235
+
+system 322 -856.94 -302.16
+    name 'San Francisco'
+    production 0.235
+
+system 324 -798.49 -408.4
+    name Calgary
+    production 0.195
+
+system 325 -302.19 183.28
+    name 'Rio de Janeiro'
+    production 0.195
+
+system 326 -528.92 -50
+    name Medellin
+    production 0.145
+
+system 327 -15.68 -427.84
+    name Manchester
+    production 0.195
+
+system 328 -13.23 -419.84
+    name Birmingham
+    production 0.195
+
+system 329 33.88 -366.08
+    name Lyon
+    production 0.195
+
+system 330 37.59 -346.4
+    name Marseille
+    production 0.195
+
+system 331 69.93 -428.4
+    name Hamburg
+    production 0.195
+
+system 332 81.06 -385.12
+    name Munich
+    production 0.235
+
+system 333 64.33 -363.68
+    name Milan
+    production 0.235
+
+system 334 99.89 -326.8
+    name Naples
+    production 0.195
+
+system 335 792.82 -185.04
+    name Guangzhou
+    production 0.235
+
+system 336 728.49 -244.56
+    name Chengdu
+    production 0.195
+
+system 337 800.1 -244.72
+    name Wuhan
+    production 0.195
+
+system 338 762.58 -274.72
+    name Xian
+    production 0.195
+
+system 339 510.16 -152.64
+    name Mumbai
+    production 0.235
+
+system 340 561.89 -104.64
+    name Chennai
+    production 0.195
+
+system 341 543.13 -103.76
+    name Bengaluru
+    production 0.195
+
+system 342 549.43 -139.12
+    name Hyderabad
+    production 0.195
+
+system 343 520.52 -252.16
+    name Lahore
+    production 0.195
+
+system 345 989.45 -344.48
+    name Sapporo
+    production 0.145
+
+system 346 903.56 -281.44
+    name Busan
+    production 0.195
+
+system 347 209.44 -249.6
+    name Alexandria
+    production 0.195
+
+system 348 59.64 -96
+    name Kano
+    production 0.145
+
+system 349 128.94 271.36
+    name 'Cape Town'
+    production 0.195
+
+system 350 217.14 238.88
+    name Durban
+    production 0.195
+
+system 351 277.69 32.32
+    name Mombasa
+    production 0.145
+
+system 352 1020.39 135.36
+    name Cairns
+    production 0.145
+
+system 353 1027.74 154.08
+    name Townsville
+    production 0.145
+
+system 354 1062.46 263.44
+    name Newcastle
+    production 0.145
+
+system 355 937.16 189.6
+    name 'Alice Springs'
+    production 0.095
+
+system 356 1223.46 330.32
+    name Wellington
+    production 0.195
+
+system 357 38.64 -182.32
+    name Tamanrasset
+    production 0.095
+
+system 358 163.17 -193.44
+    name Kufra
+    production 0.095
+
+system 359 174.16 -96.4
+    name Nyala
+    production 0.145
+
+system 360 140.49 -256.96
+    name Benghazi
+    production 0.195
+
+system 361 -2.03 -222.96
+    name Adrar
+    production 0.095
+
+system 362 156.94 47.2
+    name Kananga
+    production 0.145
+
+system 363 123.83 117.28
+    name Menongue
+    production 0.095
+
+system 364 133.7 -143.44
+    name Faya-Largeau
+    production 0.095
+
+system 365 230.3 -192.72
+    name Aswan
+    production 0.145
+
+system 366 101.01 -216.32
+    name Sebha
+    production 0.145
+
+system 367 176.33 -4.16
+    name Kisangani
+    production 0.195
+
+system 368 148.68 227.68
+    name Upington
+    production 0.145
+
+system 369 234.22 71.28
+    name Mbeya
+    production 0.145
+
+system 370 55.93 -135.76
+    name Agadez
+    production 0.145
+
+system 371 95.06 -58.56
+    name Ngaoundere
+    production 0.145
+
+system 372 163.94 159.92
+    name Maun
+    production 0.095
+
+system 373 25.69 -259.92
+    name Ghardaia
+    production 0.145
+
+system 374 127.82 -0.4
+    name Mbandaka
+    production 0.145
+
+system 375 196 -61.6
+    name Wau
+    production 0.145
+
+system 376 128.73 -73.2
+    name Sarh
+    production 0.145
+
+system 377 -21.07 -134.16
+    name Timbuktu
+    production 0.095
+
+system 378 -15.54 -252.96
+    name Bechar
+    production 0.145
+
+system 379 161.91 122.24
+    name Mongu
+    production 0.095
+
+system 380 145.81 -110.64
+    name Abeche
+    production 0.145
+
+system 381 -79.8 -132.96
+    name Kiffa
+    production 0.095
+
+system 382 -39.41 -75.68
+    name Korhogo
+    production 0.145
+
+system 383 274.89 120.96
+    name Nampula
+    production 0.145
+
+system 384 344.26 -90.24
+    name Bosaso
+    production 0.145
+
+system 385 142.73 77.28
+    name Saurimo
+    production 0.095
+
+system 386 192.57 169.36
+    name Francistown
+    production 0.145
+
+system 387 94.43 119.36
+    name Lubango
+    production 0.145
+
+system 388 213.36 -153.36
+    name Dongola
+    production 0.095
+
+system 389 51.8 -72.64
+    name Abuja
+    production 0.195
+
+system 390 138.39 143.36
+    name Rundu
+    production 0.095
+
+system 391 221.62 -76.24
+    name Malakal
+    production 0.095
+
+system 392 -91.35 -164.16
+    name Atar
+    production 0.095
+
+system 393 250.25 49.28
+    name Dodoma
+    production 0.145
+
+system 394 211.54 -105.44
+    name 'El Obeid'
+    production 0.145
+
+system 395 230.3 20.16
+    name Mwanza
+    production 0.195
+
+system 396 181.44 23.6
+    name Kindu
+    production 0.145
+
+system 397 181.02 142.72
+    name Livingstone
+    production 0.145
+
+system 398 -5.88 -75.2
+    name Tamale
+    production 0.145
+
+system 399 262.29 -100.8
+    name Gondar
+    production 0.145
+
+system 400 114.38 76.32
+    name Malanje
+    production 0.145
+
+system 401 193.34 -22.16
+    name Isiro
+    production 0.095
+
+system 402 36.89 -119.12
+    name Tahoua
+    production 0.095
+
+system 403 -0.28 -130.16
+    name Gao
+    production 0.145
+
+system 404 110.11 102.24
+    name Huambo
+    production 0.145
+
+system 405 -1097.53 -570.32
+    name Utqiagvik
+    production 0.095
+
+system 406 -631.26 -258.4
+    name Jackson
+    production 0.145
+
+system 407 -712.81 -281.76
+    name Amarillo
+    production 0.145
+
+system 408 -860.16 -338.64
+    name Medford
+    production 0.145
+
+system 409 -571.62 -242.64
+    name Jacksonville
+    production 0.195
+
+system 410 -759.5 -366.24
+    name Billings
+    production 0.145
+
+system 411 -1132.32 -486.32
+    name Bethel
+    production 0.095
+
+system 412 -805.98 -289.36
+    name 'Las Vegas'
+    production 0.235
+
+system 413 -565.88 -281.84
+    name Charlotte
+    production 0.235
+
+system 414 -1034.04 -518.72
+    name Fairbanks
+    production 0.145
+
+system 415 -746.55 -280.64
+    name Albuquerque
+    production 0.195
+
+system 416 -671.93 -289.2
+    name Tulsa
+    production 0.195
+
+system 417 -722.61 -352.64
+    name 'Rapid City'
+    production 0.145
+
+system 418 -646.03 -278
+    name 'Little Rock'
+    production 0.195
+
+system 419 -677.11 -348.4
+    name 'Sioux Falls'
+    production 0.145
+
+system 420 -559.93 -323.52
+    name Pittsburgh
+    production 0.195
+
+system 421 -689.43 -235.36
+    name 'San Antonio'
+    production 0.235
+
+system 422 -759.85 -312.48
+    name 'Grand Junction'
+    production 0.145
+
+system 423 -714.56 -255.92
+    name Midland
+    production 0.145
+
+system 424 -838.67 -316.24
+    name Reno
+    production 0.195
+
+system 425 -798 -374.96
+    name Missoula
+    production 0.145
+
+system 426 -677.53 -375.04
+    name Fargo
+    production 0.145
+
+system 427 -744.17 -342.8
+    name Casper
+    production 0.145
+
+system 428 -655.34 -332.72
+    name 'Des Moines'
+    production 0.195
+
+system 429 -481.39 -358.4
+    name Bangor
+    production 0.095
+
+system 430 -838.53 -293.92
+    name Fresno
+    production 0.195
+
+system 431 -784.28 -347.92
+    name 'Idaho Falls'
+    production 0.145
+
+system 432 -577.22 -223.6
+    name Tampa
+    production 0.195
+
+system 433 -581 -319.68
+    name Columbus
+    production 0.195
+
+system 434 -630.49 -239.6
+    name 'New Orleans'
+    production 0.195
+
+system 435 -559.51 -262.24
+    name Charleston
+    production 0.145
+
+system 436 -656.25 -260.24
+    name Shreveport
+    production 0.145
+
+system 437 -676.76 -326.48
+    name Lincoln
+    production 0.145
+
+system 439 -534.03 -294.8
+    name Norfolk
+    production 0.195
+
+system 440 -607.6 -268.16
+    name 'Birmingham Alabama'
+    production 0.195
+
+system 441 -858.76 -364.16
+    name Portland
+    production 0.195
+
+system 442 -589.96 -243.52
+    name Tallahassee
+    production 0.145
+
+system 443 787.15 -548
+    name Olenyok
+    production 0.095
+
+system 444 617.4 -554.8
+    name Norilsk
+    production 0.195
+
+system 445 231.56 -551.76
+    name Murmansk
+    production 0.195
+
+system 446 448.42 -540
+    name Vorkuta
+    production 0.145
+
+system 447 536.76 -528.64
+    name 'Novy Urengoy'
+    production 0.145
+
+system 448 701.54 -514.16
+    name Tura
+    production 0.095
+
+system 449 1165.08 -544.4
+    name Bilibino
+    production 0.095
+
+system 450 892.71 -402.32
+    name Blagoveshchensk
+    production 0.195
+
+system 451 902.09 -573.12
+    name Tiksi
+    production 0.095
+
+system 452 283.78 -516.32
+    name Arkhangelsk
+    production 0.195
+
+system 453 371.07 -541.12
+    name Naryan-Mar
+    production 0.095
+
+system 454 804.51 -485.84
+    name Lensk
+    production 0.095
+
+system 455 483 -488
+    name Khanty-Mansiysk
+    production 0.145
+
+system 456 873.04 -453.28
+    name Neryungri
+    production 0.145
+
+system 457 959.07 -404.4
+    name Komsomolsk-on-Amur
+    production 0.195
+
+system 458 863.59 -534.16
+    name Zhigansk
+    production 0.095
+
+system 459 240.52 -494.32
+    name Petrozavodsk
+    production 0.145
+
+system 460 718.62 -464
+    name Ust-Ilimsk
+    production 0.145
+
+system 461 535.85 -487.52
+    name Nizhnevartovsk
+    production 0.195
+
+system 462 278.04 -348.72
+    name Sochi
+    production 0.195
+
+system 463 1119.65 -472.64
+    name Palana
+    production 0.095
+
+system 464 1035.3 -564.96
+    name Chokurdakh
+    production 0.095
+
+system 465 308 -450.64
+    name 'Nizhny Novgorod'
+    production 0.235
+
+system 466 391.72 -437.92
+    name Ufa
+    production 0.195
+
+system 467 212.17 -479.52
+    name 'St Petersburg'
+    production 0.235
+
+system 468 274.47 -413.36
+    name Voronezh
+    production 0.195
+
+system 469 458.71 -457.2
+    name Tyumen
+    production 0.195
+
+system 470 1002.47 -474.88
+    name Okhotsk
+    production 0.095
+
+system 471 942.48 -541.28
+    name Batagay
+    production 0.095
+
+system 472 661.15 -413.76
+    name Kyzyl
+    production 0.145
+
+system 473 756.77 -462.24
+    name Kirensk
+    production 0.095
+
+system 474 375.83 -508.48
+    name Ukhta
+    production 0.145
+
+system 475 1129.31 -550
+    name Chersky
+    production 0.095
+
+system 476 224.35 -438.24
+    name Smolensk
+    production 0.145
+
+system 477 277.9 -377.92
+    name Rostov-on-Don
+    production 0.195
+
+system 478 279.23 -473.76
+    name Vologda
+    production 0.145
+
+system 479 985.11 -425.12
+    name Nikolaevsk-on-Amur
+    production 0.095
+
+system 480 402.71 -527.92
+    name Usinsk
+    production 0.095
+
+system 481 393.75 -464.08
+    name Perm
+    production 0.195
+
+system 482 1037.05 -502.24
+    name Susuman
+    production 0.095
+
+system 483 1192.1 -557.6
+    name Pevek
+    production 0.095
+
+system 484 326.55 -490
+    name Kotlas
+    production 0.095
+
+system 485 507.64 -524.24
+    name Nadym
+    production 0.095
+
+system 486 559.93 -185.44
+    name Jabalpur
+    production 0.145
+
+system 487 515.76 -196.64
+    name Udaipur
+    production 0.145
+
+system 488 664.37 -219.84
+    name Dibrugarh
+    production 0.145
+
+system 489 582.54 -141.52
+    name Visakhapatnam
+    production 0.195
+
+system 490 566.65 -214.8
+    name Lucknow
+    production 0.235
+
+system 491 587.79 -171.76
+    name Sambalpur
+    production 0.145
+
+system 492 495.6 -178.4
+    name Rajkot
+    production 0.195
+
+system 493 516.81 -123.92
+    name Panaji
+    production 0.145
+
+system 494 533.89 -79.44
+    name Kochi
+    production 0.195
+
+system 495 543.06 -273.2
+    name Leh
+    production 0.095
+
+system 496 513.17 -224.16
+    name Bikaner
+    production 0.145
+
+system 497 544.25 -167.44
+    name Amravati
+    production 0.145
+
+system 498 595 -198.32
+    name Gaya
+    production 0.145
+
+system 499 657.65 -198.56
+    name Imphal
+    production 0.145
+
+system 500 531.02 -181.76
+    name Indore
+    production 0.195
+
+system 501 524.02 -103.28
+    name Mangaluru
+    production 0.195
+
+system 502 527.38 -159.04
+    name Aurangabad
+    production 0.195
+
+system 503 547.26 -209.76
+    name Gwalior
+    production 0.145
+
+system 504 509.81 -169.36
+    name Surat
+    production 0.235
+
+system 505 540.19 -248.8
+    name Shimla
+    production 0.145
+
+system 506 642.18 -209.12
+    name Guwahati
+    production 0.195
+
+system 507 523.6 -272.64
+    name Srinagar
+    production 0.145
+
+system 508 616.98 -200.08
+    name Malda
+    production 0.145
+
+system 509 530.53 -215.28
+    name Jaipur
+    production 0.195
+
+system 510 550.9 -86.32
+    name Tiruchirappalli
+    production 0.145
+
+system 511 564.55 -132.08
+    name Vijayawada
+    production 0.195
+
+system 512 531.37 -141.28
+    name Solapur
+    production 0.145
+
+system 513 571.41 -170
+    name Raipur
+    production 0.195
+
+system 514 600.74 -162.4
+    name Bhubaneswar
+    production 0.195
+
+system 515 603.4 -182.4
+    name Jamshedpur
+    production 0.195
+
+system 516 830.06 162.48
+    name 'Port Hedland'
+    production 0.145
+
+system 517 664.3 -291.2
+    name Golmud
+    production 0.145
+
+system 518 -800.59 -499.6
+    name Yellowknife
+    production 0.145
+
+system 519 -358.61 240.24
+    name 'Porto Alegre'
+    production 0.235
+
+system 520 718.97 -200.32
+    name Kunming
+    production 0.235
+
+system 521 -685.02 -445.92
+    name Thompson
+    production 0.145
+
+system 522 841.61 212.72
+    name Wiluna
+    production 0.095
+
+system 523 893.69 145.84
+    name 'Halls Creek'
+    production 0.095
+
+system 524 976.43 165.84
+    name 'Mount Isa'
+    production 0.145
+
+system 525 511.7 -398.4
+    name Karaganda
+    production 0.195
+
+system 526 886.48 -366
+    name Harbin
+    production 0.235
+
+system 527 993.16 101.04
+    name Weipa
+    production 0.145
+
+system 528 1023.68 211.2
+    name Charleville
+    production 0.095
+
+system 529 795.62 199.04
+    name Carnarvon
+    production 0.095
+
+system 530 726.81 -288.48
+    name Lanzhou
+    production 0.195
+
+system 531 886.06 209.04
+    name Warburton
+    production 0.095
+
+system 532 943.32 232.08
+    name 'Coober Pedy'
+    production 0.095
+
+system 533 975.45 207.2
+    name Birdsville
+    production 0.095
+
+system 534 782.25 -326.72
+    name Hohhot
+    production 0.195
+
+system 535 731.01 -348.56
+    name Dalanzadgad
+    production 0.095
+
+system 536 850.29 246
+    name Kalgoorlie
+    production 0.145
+
+system 537 -779.66 -453.84
+    name 'Fort McMurray'
+    production 0.195
+
+system 538 -659.19 -470.16
+    name Churchill
+    production 0.095
+
+system 539 531.93 -315.76
+    name Kashgar
+    production 0.195
+
+system 540 855.68 143.68
+    name Broome
+    production 0.145
+
+system 541 -388.5 94.88
+    name Sinop
+    production 0.145
+
+system 542 -452.97 26.8
+    name Tefe
+    production 0.095
+
+system 543 801.78 -384.64
+    name Choibalsan
+    production 0.095
+
+system 544 939.33 157.2
+    name 'Tennant Creek'
+    production 0.095
+
+system 545 -307.58 159.36
+    name 'Belo Horizonte'
+    production 0.235
+
+system 546 559.44 -296.88
+    name Hotan
+    production 0.145
+
+system 547 -344.89 203.44
+    name Curitiba
+    production 0.235
+
+system 548 1020.88 252
+    name Cobar
+    production 0.095
+
+system 549 524.86 -374.8
+    name Balkhash
+    production 0.145
+
+system 550 802.27 230.16
+    name Geraldton
+    production 0.145
+
+lane 0 80
+lane 0 283
+lane 0 316
+lane 0 420
+lane 0 439
+lane 1 80
+lane 2 58
+lane 2 60
+lane 2 63
+lane 3 4
+lane 3 45
+lane 3 75
+lane 3 327
+lane 3 328
+lane 4 45
+lane 4 183
+lane 4 329
+lane 5 281
+lane 5 465
+lane 5 468
+lane 5 478
+lane 6 166
+lane 6 534
+lane 7 217
+lane 7 343
+lane 7 503
+lane 7 505
+lane 7 509
+lane 8 32
+lane 8 33
+lane 8 34
+lane 8 354
+lane 9 72
+lane 9 181
+lane 9 211
+lane 9 350
+lane 10 345
+lane 11 155
+lane 11 264
+lane 11 347
+lane 11 365
+lane 12 151
+lane 13 206
+lane 14 22
+lane 14 300
+lane 15 114
+lane 15 116
+lane 15 331
+lane 16 48
+lane 16 219
+lane 17 274
+lane 17 343
+lane 18 43
+lane 18 117
+lane 18 133
+lane 19 42
+lane 19 47
+lane 19 142
+lane 19 234
+lane 20 41
+lane 21 97
+lane 21 400
+lane 22 25
+lane 22 26
+lane 22 27
+lane 23 24
+lane 23 25
+lane 23 53
+lane 23 231
+lane 24 25
+lane 24 231
+lane 25 26
+lane 26 27
+lane 26 102
+lane 27 102
+lane 28 29
+lane 28 103
+lane 28 104
+lane 29 104
+lane 29 130
+lane 30 114
+lane 30 148
+lane 30 150
+lane 30 332
+lane 31 32
+lane 31 354
+lane 32 34
+lane 32 36
+lane 33 354
+lane 34 36
+lane 34 548
+lane 35 353
+lane 35 354
+lane 36 39
+lane 37 275
+lane 37 355
+lane 38 39
+lane 38 536
+lane 38 550
+lane 39 355
+lane 40 118
+lane 40 133
+lane 41 158
+lane 41 174
+lane 42 148
+lane 42 150
+lane 42 234
+lane 43 117
+lane 43 133
+lane 44 71
+lane 44 156
+lane 44 190
+lane 44 499
+lane 44 506
+lane 45 183
+lane 45 331
+lane 46 50
+lane 46 189
+lane 46 214
+lane 46 398
+lane 47 142
+lane 47 233
+lane 47 234
+lane 48 168
+lane 48 261
+lane 49 162
+lane 49 282
+lane 49 395
+lane 49 396
+lane 50 101
+lane 50 106
+lane 50 135
+lane 51 315
+lane 52 210
+lane 53 69
+lane 53 221
+lane 54 56
+lane 54 57
+lane 54 59
+lane 55 58
+lane 55 64
+lane 56 57
+lane 57 59
+lane 57 60
+lane 59 60
+lane 61 62
+lane 61 325
+lane 61 547
+lane 62 63
+lane 62 231
+lane 63 541
+lane 64 67
+lane 65 67
+lane 65 68
+lane 65 69
+lane 66 67
+lane 66 145
+lane 66 268
+lane 67 542
+lane 68 69
+lane 68 221
+lane 70 111
+lane 70 317
+lane 71 156
+lane 71 217
+lane 71 506
+lane 71 508
+lane 72 181
+lane 72 212
+lane 72 309
+lane 72 386
+lane 73 182
+lane 73 184
+lane 73 226
+lane 73 281
+lane 73 476
+lane 74 143
+lane 74 147
+lane 74 198
+lane 74 199
+lane 75 76
+lane 75 77
+lane 76 77
+lane 76 227
+lane 77 315
+lane 77 429
+lane 78 79
+lane 78 81
+lane 78 136
+lane 79 227
+lane 80 284
+lane 80 420
+lane 81 139
+lane 82 83
+lane 82 288
+lane 82 311
+lane 83 85
+lane 83 289
+lane 83 426
+lane 84 85
+lane 84 89
+lane 85 538
+lane 86 87
+lane 86 289
+lane 87 324
+lane 88 92
+lane 88 93
+lane 88 324
+lane 88 537
+lane 90 96
+lane 91 321
+lane 91 441
+lane 92 291
+lane 92 321
+lane 92 324
+lane 92 425
+lane 93 94
+lane 94 296
+lane 95 96
+lane 95 295
+lane 95 297
+lane 96 297
+lane 97 132
+lane 98 308
+lane 99 106
+lane 99 269
+lane 99 374
+lane 100 183
+lane 100 329
+lane 100 332
+lane 100 333
+lane 101 135
+lane 101 180
+lane 102 103
+lane 105 121
+lane 106 132
+lane 106 270
+lane 107 279
+lane 107 337
+lane 107 346
+lane 108 192
+lane 109 120
+lane 109 220
+lane 109 303
+lane 109 326
+lane 110 147
+lane 110 215
+lane 110 220
+lane 111 169
+lane 111 198
+lane 111 317
+lane 112 140
+lane 112 193
+lane 113 155
+lane 113 178
+lane 113 278
+lane 114 332
+lane 115 124
+lane 115 128
+lane 116 216
+lane 116 265
+lane 116 331
+lane 117 133
+lane 118 149
+lane 118 271
+lane 119 126
+lane 119 277
+lane 119 373
+lane 120 121
+lane 122 184
+lane 122 265
+lane 122 467
+lane 123 186
+lane 123 193
+lane 124 128
+lane 124 264
+lane 124 399
+lane 125 228
+lane 125 330
+lane 126 186
+lane 126 378
+lane 127 229
+lane 128 269
+lane 128 399
+lane 129 305
+lane 131 154
+lane 131 159
+lane 132 270
+lane 134 145
+lane 134 268
+lane 136 138
+lane 137 138
+lane 140 141
+lane 140 144
+lane 140 193
+lane 141 144
+lane 141 180
+lane 141 189
+lane 142 278
+lane 143 147
+lane 143 215
+lane 145 268
+lane 145 303
+lane 146 224
+lane 146 279
+lane 146 335
+lane 147 215
+lane 148 150
+lane 149 161
+lane 149 271
+lane 150 234
+lane 151 152
+lane 151 210
+lane 151 266
+lane 152 275
+lane 153 275
+lane 154 327
+lane 154 328
+lane 155 178
+lane 156 217
+lane 156 508
+lane 156 515
+lane 157 158
+lane 157 168
+lane 157 178
+lane 158 276
+lane 160 333
+lane 160 334
+lane 161 169
+lane 162 280
+lane 162 282
+lane 162 351
+lane 162 395
+lane 163 170
+lane 163 302
+lane 163 539
+lane 163 549
+lane 164 273
+lane 164 304
+lane 165 197
+lane 165 280
+lane 165 307
+lane 166 167
+lane 166 254
+lane 166 346
+lane 167 346
+lane 168 261
+lane 169 198
+lane 170 539
+lane 170 549
+lane 171 301
+lane 171 302
+lane 172 173
+lane 172 243
+lane 172 244
+lane 172 469
+lane 173 175
+lane 173 176
+lane 174 175
+lane 174 239
+lane 175 176
+lane 175 239
+lane 176 242
+lane 177 190
+lane 177 273
+lane 177 335
+lane 179 196
+lane 179 340
+lane 179 510
+lane 180 189
+lane 181 349
+lane 181 350
+lane 181 368
+lane 182 184
+lane 182 226
+lane 182 235
+lane 183 331
+lane 184 235
+lane 185 277
+lane 185 360
+lane 185 366
+lane 187 233
+lane 187 236
+lane 187 281
+lane 188 232
+lane 188 307
+lane 189 382
+lane 190 273
+lane 191 250
+lane 191 251
+lane 191 535
+lane 192 248
+lane 192 472
+lane 193 392
+lane 194 334
+lane 195 232
+lane 197 308
+lane 197 309
+lane 197 383
+lane 198 199
+lane 199 201
+lane 200 201
+lane 200 204
+lane 201 320
+lane 201 421
+lane 202 203
+lane 202 204
+lane 202 205
+lane 202 207
+lane 203 204
+lane 203 207
+lane 203 292
+lane 203 415
+lane 204 423
+lane 205 206
+lane 207 292
+lane 208 292
+lane 208 293
+lane 209 266
+lane 209 304
+lane 210 266
+lane 211 350
+lane 213 218
+lane 213 305
+lane 214 348
+lane 214 402
+lane 214 403
+lane 217 498
+lane 217 508
+lane 218 356
+lane 219 225
+lane 222 223
+lane 222 352
+lane 222 353
+lane 223 262
+lane 225 339
+lane 226 235
+lane 228 229
+lane 229 230
+lane 233 278
+lane 235 265
+lane 236 278
+lane 237 241
+lane 237 242
+lane 237 484
+lane 238 239
+lane 238 240
+lane 238 477
+lane 239 240
+lane 240 241
+lane 240 242
+lane 241 242
+lane 241 465
+lane 243 481
+lane 244 245
+lane 245 246
+lane 245 247
+lane 246 247
+lane 246 248
+lane 247 248
+lane 248 249
+lane 249 250
+lane 250 460
+lane 251 543
+lane 252 253
+lane 253 255
+lane 253 471
+lane 254 526
+lane 255 256
+lane 255 470
+lane 256 257
+lane 256 258
+lane 256 259
+lane 256 482
+lane 257 345
+lane 257 457
+lane 258 464
+lane 258 475
+lane 259 260
+lane 259 463
+lane 261 306
+lane 262 305
+lane 263 267
+lane 264 388
+lane 264 394
+lane 267 351
+lane 269 282
+lane 269 401
+lane 272 348
+lane 272 376
+lane 273 304
+lane 274 301
+lane 274 302
+lane 276 301
+lane 280 351
+lane 280 393
+lane 283 315
+lane 283 316
+lane 284 286
+lane 284 287
+lane 284 288
+lane 284 433
+lane 285 286
+lane 285 287
+lane 285 313
+lane 286 318
+lane 286 433
+lane 286 440
+lane 287 310
+lane 287 313
+lane 288 310
+lane 288 311
+lane 289 417
+lane 290 314
+lane 290 422
+lane 290 427
+lane 291 314
+lane 291 425
+lane 291 431
+lane 292 293
+lane 292 412
+lane 293 322
+lane 293 412
+lane 293 430
+lane 294 297
+lane 294 298
+lane 294 414
+lane 295 296
+lane 295 297
+lane 298 299
+lane 298 405
+lane 298 411
+lane 301 302
+lane 306 384
+lane 308 309
+lane 308 397
+lane 310 313
+lane 311 419
+lane 311 426
+lane 312 313
+lane 312 319
+lane 312 416
+lane 312 428
+lane 312 437
+lane 314 422
+lane 314 431
+lane 315 429
+lane 316 439
+lane 317 432
+lane 318 413
+lane 318 435
+lane 318 440
+lane 318 442
+lane 319 320
+lane 319 416
+lane 319 421
+lane 319 436
+lane 320 421
+lane 320 436
+lane 321 441
+lane 322 424
+lane 322 430
+lane 325 545
+lane 327 328
+lane 329 330
+lane 329 333
+lane 332 333
+lane 336 338
+lane 336 520
+lane 337 338
+lane 338 530
+lane 339 342
+lane 339 502
+lane 339 504
+lane 339 512
+lane 340 341
+lane 340 342
+lane 340 510
+lane 340 511
+lane 341 342
+lane 341 494
+lane 341 501
+lane 341 510
+lane 342 511
+lane 342 512
+lane 343 496
+lane 343 505
+lane 343 507
+lane 348 389
+lane 348 402
+lane 352 353
+lane 352 527
+lane 355 544
+lane 357 370
+lane 358 364
+lane 359 380
+lane 359 394
+lane 361 378
+lane 362 385
+lane 363 387
+lane 363 390
+lane 363 404
+lane 364 380
+lane 367 396
+lane 367 401
+lane 369 393
+lane 370 402
+lane 371 376
+lane 372 386
+lane 372 390
+lane 372 397
+lane 375 391
+lane 377 403
+lane 379 390
+lane 379 397
+lane 381 392
+lane 385 400
+lane 386 397
+lane 387 404
+lane 391 394
+lane 400 404
+lane 406 418
+lane 406 434
+lane 406 436
+lane 406 440
+lane 407 423
+lane 408 424
+lane 408 441
+lane 409 432
+lane 409 435
+lane 409 442
+lane 410 427
+lane 410 431
+lane 413 435
+lane 417 427
+lane 418 436
+lane 419 426
+lane 419 428
+lane 419 437
+lane 420 433
+lane 421 423
+lane 424 430
+lane 425 431
+lane 428 437
+lane 432 442
+lane 443 454
+lane 444 447
+lane 445 459
+lane 446 480
+lane 447 461
+lane 447 485
+lane 448 460
+lane 449 475
+lane 449 483
+lane 450 456
+lane 450 526
+lane 451 458
+lane 451 471
+lane 452 478
+lane 453 474
+lane 454 473
+lane 455 469
+lane 455 485
+lane 456 470
+lane 457 479
+lane 459 467
+lane 460 473
+lane 462 477
+lane 466 481
+lane 474 480
+lane 474 481
+lane 486 490
+lane 486 497
+lane 486 503
+lane 486 513
+lane 487 492
+lane 487 496
+lane 487 500
+lane 487 509
+lane 488 499
+lane 488 506
+lane 489 511
+lane 489 513
+lane 489 514
+lane 490 503
+lane 491 498
+lane 491 513
+lane 491 514
+lane 491 515
+lane 492 504
+lane 493 501
+lane 493 512
+lane 494 501
+lane 494 510
+lane 495 505
+lane 495 507
+lane 495 546
+lane 496 509
+lane 497 500
+lane 497 502
+lane 497 513
+lane 498 515
+lane 499 506
+lane 500 502
+lane 502 504
+lane 503 509
+lane 505 507
+lane 514 515
+lane 516 529
+lane 516 540
+lane 517 530
+lane 518 537
+lane 519 547
+lane 521 538
+lane 522 531
+lane 522 536
+lane 523 540
+lane 524 533
+lane 524 544
+lane 525 549
+lane 528 548
+lane 529 550
+lane 532 533
+
+depots manual
+depot 16 10
+depot 21 10
+depot 27 10
+depot 33 10
+depot 50 10
+depot 59 10
+depot 97 10
+depot 111 10
+depot 148 10
+depot 151 10
+depot 176 10
+depot 194 10
+depot 195 10
+depot 215 10
+depot 221 10
+depot 229 10
+depot 267 10
+depot 271 10
+depot 282 10
+depot 295 10
+depot 297 10
+depot 340 10
+depot 341 10
+depot 346 10
+start 0 0
+start 1 1
+start 2 2
+start 3 3
+start 4 329
+start 5 5
+start 6 6
+start 7 7
+start 8 8
+start 9 9
+start 10 10
+start 11 11
+start 12 12
+start 13 199
+start 14 14
+start 15 15
