@@ -1,0 +1,1312 @@
+galaxy 2
+
+next_empire_id 13
+empire '{"id":0,"name":"Measles virus","color":[235,85,90],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":1,"name":"Influenza virus","color":[80,165,245],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":2,"name":"Rhinovirus","color":[90,220,130],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":3,"name":"Norovirus","color":[235,175,65],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":4,"name":"Rotavirus","color":[175,105,235],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":5,"name":"Streptococcus pyogenes","color":[240,115,180],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":6,"name":"Staphylococcus aureus","color":[65,210,210],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":7,"name":"Respiratory syncytial virus","color":[245,135,65],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":8,"name":"Adenovirus","color":[160,185,245],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":9,"name":"Candida albicans","color":[220,220,220],"personality":{"aggression":50,"expansionism":50,"opportunism":50,"defensiveness":50,"risk_tolerance":50,"diplomatic_tendency":50,"nuclear_aggression":50,"military_concentration":50,"strategic_patience":50},"missiles":0,"happiness":70,"template_id":null}'
+empire '{"id":10,"name":"Coronavirus","color":[229,242,85],"personality":{"aggression":60,"expansionism":80,"opportunism":31,"defensiveness":28,"risk_tolerance":68,"diplomatic_tendency":37,"nuclear_aggression":50,"military_concentration":62,"strategic_patience":61},"missiles":3,"happiness":50.0,"template_id":null}'
+empire '{"id":11,"name":"Athletes Foot","color":[209,85,242],"personality":{"aggression":41,"expansionism":51,"opportunism":50,"defensiveness":49,"risk_tolerance":68,"diplomatic_tendency":61,"nuclear_aggression":46,"military_concentration":71,"strategic_patience":62},"missiles":3,"happiness":50.0,"template_id":null}'
+empire '{"id":12,"name":"Malaria","color":[85,242,163],"personality":{"aggression":50,"expansionism":90,"opportunism":60,"defensiveness":31,"risk_tolerance":66,"diplomatic_tendency":70,"nuclear_aggression":75,"military_concentration":36,"strategic_patience":32},"missiles":3,"happiness":50.0,"template_id":null}'
+relation 0 1 -25.0
+relation 0 2 -25.0
+relation 0 3 -25.0
+relation 0 4 -25.0
+relation 0 5 -25.0
+relation 0 6 -25.0
+relation 0 7 -25.0
+relation 0 8 -25.0
+relation 0 9 -25.0
+relation 0 10 -20.0
+relation 0 11 -20.0
+relation 0 12 -20.0
+relation 1 2 -25.0
+relation 1 3 -25.0
+relation 1 4 -25.0
+relation 1 5 -25.0
+relation 1 6 -25.0
+relation 1 7 -25.0
+relation 1 8 -25.0
+relation 1 9 -25.0
+relation 1 10 -20.0
+relation 1 11 -20.0
+relation 1 12 -20.0
+relation 2 3 -25.0
+relation 2 4 -25.0
+relation 2 5 -25.0
+relation 2 6 -25.0
+relation 2 7 -25.0
+relation 2 8 -25.0
+relation 2 9 -25.0
+relation 2 10 -20.0
+relation 2 11 -20.0
+relation 2 12 -20.0
+relation 3 4 -25.0
+relation 3 5 -25.0
+relation 3 6 -25.0
+relation 3 7 -25.0
+relation 3 8 -25.0
+relation 3 9 -25.0
+relation 3 10 -20.0
+relation 3 11 -20.0
+relation 3 12 -20.0
+relation 4 5 -25.0
+relation 4 6 -25.0
+relation 4 7 -25.0
+relation 4 8 -25.0
+relation 4 9 -25.0
+relation 4 10 -20.0
+relation 4 11 -20.0
+relation 4 12 -20.0
+relation 5 6 -25.0
+relation 5 7 -25.0
+relation 5 8 -25.0
+relation 5 9 -25.0
+relation 5 10 -20.0
+relation 5 11 -20.0
+relation 5 12 -20.0
+relation 6 7 -25.0
+relation 6 8 -25.0
+relation 6 9 -25.0
+relation 6 10 -20.0
+relation 6 11 -20.0
+relation 6 12 -20.0
+relation 7 8 -25.0
+relation 7 9 -25.0
+relation 7 10 -20.0
+relation 7 11 -20.0
+relation 7 12 -20.0
+relation 8 9 -25.0
+relation 8 10 -20.0
+relation 8 11 -20.0
+relation 8 12 -20.0
+relation 9 10 -20.0
+relation 9 11 -20.0
+relation 9 12 -20.0
+relation 10 11 -20.0
+relation 10 12 -20.0
+relation 11 12 -20.0
+
+system 0 0 -1500
+    name Crown
+    production 0.12
+
+system 1 0 -1370
+    name Brain
+    production 0.24
+
+system 2 0 -1240
+    name Nasal_cavity
+    production 0.18
+
+system 3 0 -1120
+    name Mouth
+    production 0.18
+
+system 4 0 -1000
+    name Throat
+    production 0.16
+
+system 5 0 -880
+    name Neck
+    production 0.14
+
+system 6 0 -720
+    name Upper_chest
+    production 0.17
+
+system 7 0 -540
+    name Heart
+    production 0.25
+
+system 8 0 -360
+    name Diaphragm
+    production 0.14
+
+system 9 0 -200
+    name Upper_abdomen
+    production 0.16
+
+system 10 0 -20
+    name Central_abdomen
+    production 0.18
+
+system 11 0 160
+    name Lower_abdomen
+    production 0.16
+
+system 12 0 340
+    name Pelvis
+    production 0.15
+
+system 13 -150 -1390
+    name Left_temple
+    production 0.12
+
+system 14 -230 -1280
+    name Left_ear
+    production 0.12
+
+system 15 150 -1390
+    name Right_temple
+    production 0.12
+
+system 16 230 -1280
+    name Right_ear
+    production 0.12
+
+system 17 -130 -1210
+    name Left_cheek
+    production 0.13
+
+system 18 -140 -1300
+    name Left_eye
+    production 0.12
+
+system 19 130 -1210
+    name Right_cheek
+    production 0.13
+
+system 20 140 -1300
+    name Right_eye
+    production 0.12
+
+system 21 110 -1080
+    name Tongue
+    production 0.16
+
+system 22 200 -1030
+    name Right_jaw
+    production 0.12
+
+system 23 -180 -1060
+    name Left_jaw
+    production 0.12
+
+system 24 -310 -830
+    name Left_shoulder
+    production 0.14
+
+system 25 -440 -640
+    name Left_upper_arm
+    production 0.13
+
+system 26 -520 -440
+    name Left_elbow
+    production 0.11
+
+system 27 -580 -240
+    name Left_forearm
+    production 0.13
+
+system 28 -630 -40
+    name Left_wrist
+    production 0.11
+
+system 29 -680 70
+    name Left_palm
+    production 0.13
+
+system 30 -580 200
+    name Left_digit_1
+    production 0.09
+
+system 31 -560 280
+    name Left_fingertip_1
+    production 0.08
+
+system 32 -630 200
+    name Left_digit_2
+    production 0.09
+
+system 33 -620 280
+    name Left_fingertip_2
+    production 0.08
+
+system 34 -680 200
+    name Left_digit_3
+    production 0.09
+
+system 35 -680 280
+    name Left_fingertip_3
+    production 0.08
+
+system 36 -730 200
+    name Left_digit_4
+    production 0.09
+
+system 37 -740 280
+    name Left_fingertip_4
+    production 0.08
+
+system 38 -780 200
+    name Left_digit_5
+    production 0.09
+
+system 39 -800 280
+    name Left_fingertip_5
+    production 0.08
+
+system 40 -170 -700
+    name Left_upper_lung
+    production 0.22
+
+system 41 -210 -550
+    name Left_lung
+    production 0.24
+
+system 42 -180 -420
+    name Left_lower_lung
+    production 0.2
+
+system 43 -190 400
+    name Left_hip
+    production 0.15
+
+system 44 -230 600
+    name Left_thigh
+    production 0.16
+
+system 45 -240 820
+    name Left_knee
+    production 0.11
+
+system 46 -250 1020
+    name Left_shin
+    production 0.12
+
+system 47 -260 1240
+    name Left_ankle
+    production 0.1
+
+system 48 -290 1380
+    name Left_foot
+    production 0.12
+
+system 49 -190 1500
+    name Left_toe_1
+    production 0.08
+
+system 50 -240 1500
+    name Left_toe_2
+    production 0.08
+
+system 51 -290 1500
+    name Left_toe_3
+    production 0.08
+
+system 52 -340 1500
+    name Left_toe_4
+    production 0.08
+
+system 53 -390 1500
+    name Left_toe_5
+    production 0.08
+
+system 54 310 -830
+    name Right_shoulder
+    production 0.14
+
+system 55 440 -640
+    name Right_upper_arm
+    production 0.13
+
+system 56 520 -440
+    name Right_elbow
+    production 0.11
+
+system 57 580 -240
+    name Right_forearm
+    production 0.13
+
+system 58 630 -40
+    name Right_wrist
+    production 0.11
+
+system 59 680 70
+    name Right_palm
+    production 0.13
+
+system 60 580 200
+    name Right_digit_1
+    production 0.09
+
+system 61 560 280
+    name Right_fingertip_1
+    production 0.08
+
+system 62 630 200
+    name Right_digit_2
+    production 0.09
+
+system 63 620 280
+    name Right_fingertip_2
+    production 0.08
+
+system 64 680 200
+    name Right_digit_3
+    production 0.09
+
+system 65 680 280
+    name Right_fingertip_3
+    production 0.08
+
+system 66 730 200
+    name Right_digit_4
+    production 0.09
+
+system 67 740 280
+    name Right_fingertip_4
+    production 0.08
+
+system 68 780 200
+    name Right_digit_5
+    production 0.09
+
+system 69 800 280
+    name Right_fingertip_5
+    production 0.08
+
+system 70 170 -700
+    name Right_upper_lung
+    production 0.22
+
+system 71 210 -550
+    name Right_lung
+    production 0.24
+
+system 72 180 -420
+    name Right_lower_lung
+    production 0.2
+
+system 73 190 400
+    name Right_hip
+    production 0.15
+
+system 74 230 600
+    name Right_thigh
+    production 0.16
+
+system 75 240 820
+    name Right_knee
+    production 0.11
+
+system 76 250 1020
+    name Right_shin
+    production 0.12
+
+system 77 260 1240
+    name Right_ankle
+    production 0.1
+
+system 78 290 1380
+    name Right_foot
+    production 0.12
+
+system 79 190 1500
+    name Right_toe_1
+    production 0.08
+
+system 80 240 1500
+    name Right_toe_2
+    production 0.08
+
+system 81 290 1500
+    name Right_toe_3
+    production 0.08
+
+system 82 340 1500
+    name Right_toe_4
+    production 0.08
+
+system 83 390 1500
+    name Right_toe_5
+    production 0.08
+
+system 84 190 -190
+    name Stomach
+    production 0.22
+
+system 85 290 -100
+    name Spleen
+    production 0.18
+
+system 86 -200 -200
+    name Liver
+    production 0.25
+
+system 87 -290 -80
+    name Gallbladder
+    production 0.15
+
+system 88 130 20
+    name Small_intestine
+    production 0.23
+
+system 89 230 90
+    name Jejunum
+    production 0.2
+
+system 90 280 180
+    name Ileum
+    production 0.2
+
+system 91 -130 10
+    name Pancreas
+    production 0.2
+
+system 92 -290 60
+    name Left_kidney
+    production 0.2
+
+system 93 -150 200
+    name Colon
+    production 0.22
+
+system 94 -290 250
+    name Descending_colon
+    production 0.19
+
+system 95 150 230
+    name Right_kidney
+    production 0.2
+
+system 96 0 460
+    name Bladder
+    production 0.15
+
+system 97 0 -1435
+    name Brain_region_1
+    production 0.18
+
+system 98 0 -1305
+    name Nasal_cavity_region_1
+    production 0.21
+
+system 99 0 -1180
+    name Mouth_region_1
+    production 0.18
+
+system 100 0 -1060
+    name Throat_region_1
+    production 0.17
+
+system 101 0 -940
+    name Neck_region_1
+    production 0.15
+
+system 102 0 -800
+    name Upper_chest_region_1
+    production 0.155
+
+system 103 0 -660
+    name Heart_region_1
+    production 0.21
+
+system 104 0 -600
+    name Heart_region_2
+    production 0.21
+
+system 105 0 -480
+    name Diaphragm_region_1
+    production 0.195
+
+system 106 0 -420
+    name Diaphragm_region_2
+    production 0.195
+
+system 107 0 -280
+    name Upper_abdomen_region_1
+    production 0.15
+
+system 108 0 -140
+    name Central_abdomen_region_1
+    production 0.17
+
+system 109 0 -80
+    name Central_abdomen_region_2
+    production 0.17
+
+system 110 0 40
+    name Lower_abdomen_region_1
+    production 0.17
+
+system 111 0 100
+    name Lower_abdomen_region_2
+    production 0.17
+
+system 112 0 220
+    name Pelvis_region_1
+    production 0.155
+
+system 113 0 280
+    name Pelvis_region_2
+    production 0.155
+
+system 114 -75 -1380
+    name Left_temple_region_1
+    production 0.18
+
+system 115 -190 -1335
+    name Left_ear_region_1
+    production 0.12
+
+system 116 75 -1380
+    name Right_temple_region_1
+    production 0.18
+
+system 117 190 -1335
+    name Right_ear_region_1
+    production 0.12
+
+system 118 -65 -1225
+    name Left_cheek_region_1
+    production 0.155
+
+system 119 -135 -1255
+    name Left_eye_region_1
+    production 0.125
+
+system 120 65 -1225
+    name Right_cheek_region_1
+    production 0.155
+
+system 121 135 -1255
+    name Right_eye_region_1
+    production 0.125
+
+system 122 55 -1100
+    name Tongue_region_1
+    production 0.17
+
+system 123 155 -1055
+    name Right_jaw_region_1
+    production 0.14
+
+system 124 -60 -1100
+    name Left_jaw_region_1
+    production 0.15
+
+system 125 -120 -1080
+    name Left_jaw_region_2
+    production 0.15
+
+system 126 -77.5 -867.5
+    name Left_shoulder_region_1
+    production 0.14
+
+system 127 -155 -855
+    name Left_shoulder_region_2
+    production 0.14
+
+system 128 -232.5 -842.5
+    name Left_shoulder_region_3
+    production 0.14
+
+system 129 -353.333 -766.667
+    name Left_upper_arm_region_1
+    production 0.135
+
+system 130 -396.667 -703.333
+    name Left_upper_arm_region_2
+    production 0.135
+
+system 131 -466.667 -573.333
+    name Left_elbow_region_1
+    production 0.12
+
+system 132 -493.333 -506.667
+    name Left_elbow_region_2
+    production 0.12
+
+system 133 -540 -373.333
+    name Left_forearm_region_1
+    production 0.12
+
+system 134 -560 -306.667
+    name Left_forearm_region_2
+    production 0.12
+
+system 135 -596.667 -173.333
+    name Left_wrist_region_1
+    production 0.12
+
+system 136 -613.333 -106.667
+    name Left_wrist_region_2
+    production 0.12
+
+system 137 -655 15
+    name Left_palm_region_1
+    production 0.12
+
+system 138 -646.667 113.333
+    name Left_digit_1_region_1
+    production 0.11
+
+system 139 -613.333 156.667
+    name Left_digit_1_region_2
+    production 0.11
+
+system 140 -570 240
+    name Left_fingertip_1_region_1
+    production 0.085
+
+system 141 -655 135
+    name Left_digit_2_region_1
+    production 0.11
+
+system 142 -625 240
+    name Left_fingertip_2_region_1
+    production 0.085
+
+system 143 -680 135
+    name Left_digit_3_region_1
+    production 0.11
+
+system 144 -705 135
+    name Left_digit_4_region_1
+    production 0.11
+
+system 145 -735 240
+    name Left_fingertip_4_region_1
+    production 0.085
+
+system 146 -713.333 113.333
+    name Left_digit_5_region_1
+    production 0.11
+
+system 147 -746.667 156.667
+    name Left_digit_5_region_2
+    production 0.11
+
+system 148 -790 240
+    name Left_fingertip_5_region_1
+    production 0.085
+
+system 149 -56.6667 -713.333
+    name Left_upper_lung_region_1
+    production 0.195
+
+system 150 -113.333 -706.667
+    name Left_upper_lung_region_2
+    production 0.195
+
+system 151 -190 -625
+    name Left_lung_region_1
+    production 0.23
+
+system 152 -195 -485
+    name Left_lower_lung_region_1
+    production 0.22
+
+system 153 -63.3333 360
+    name Left_hip_region_1
+    production 0.15
+
+system 154 -126.667 380
+    name Left_hip_region_2
+    production 0.15
+
+system 155 -203.333 466.667
+    name Left_thigh_region_1
+    production 0.155
+
+system 156 -216.667 533.333
+    name Left_thigh_region_2
+    production 0.155
+
+system 157 -233.333 673.333
+    name Left_knee_region_1
+    production 0.135
+
+system 158 -236.667 746.667
+    name Left_knee_region_2
+    production 0.135
+
+system 159 -243.333 886.667
+    name Left_shin_region_1
+    production 0.115
+
+system 160 -246.667 953.333
+    name Left_shin_region_2
+    production 0.115
+
+system 161 -253.333 1093.33
+    name Left_ankle_region_1
+    production 0.11
+
+system 162 -256.667 1166.67
+    name Left_ankle_region_2
+    production 0.11
+
+system 163 -275 1310
+    name Left_foot_region_1
+    production 0.11
+
+system 164 -240 1440
+    name Left_toe_1_region_1
+    production 0.1
+
+system 165 -265 1440
+    name Left_toe_2_region_1
+    production 0.1
+
+system 166 -290 1440
+    name Left_toe_3_region_1
+    production 0.1
+
+system 167 -315 1440
+    name Left_toe_4_region_1
+    production 0.1
+
+system 168 -340 1440
+    name Left_toe_5_region_1
+    production 0.1
+
+system 169 77.5 -867.5
+    name Right_shoulder_region_1
+    production 0.14
+
+system 170 155 -855
+    name Right_shoulder_region_2
+    production 0.14
+
+system 171 232.5 -842.5
+    name Right_shoulder_region_3
+    production 0.14
+
+system 172 353.333 -766.667
+    name Right_upper_arm_region_1
+    production 0.135
+
+system 173 396.667 -703.333
+    name Right_upper_arm_region_2
+    production 0.135
+
+system 174 466.667 -573.333
+    name Right_elbow_region_1
+    production 0.12
+
+system 175 493.333 -506.667
+    name Right_elbow_region_2
+    production 0.12
+
+system 176 540 -373.333
+    name Right_forearm_region_1
+    production 0.12
+
+system 177 560 -306.667
+    name Right_forearm_region_2
+    production 0.12
+
+system 178 596.667 -173.333
+    name Right_wrist_region_1
+    production 0.12
+
+system 179 613.333 -106.667
+    name Right_wrist_region_2
+    production 0.12
+
+system 180 655 15
+    name Right_palm_region_1
+    production 0.12
+
+system 181 646.667 113.333
+    name Right_digit_1_region_1
+    production 0.11
+
+system 182 613.333 156.667
+    name Right_digit_1_region_2
+    production 0.11
+
+system 183 570 240
+    name Right_fingertip_1_region_1
+    production 0.085
+
+system 184 655 135
+    name Right_digit_2_region_1
+    production 0.11
+
+system 185 625 240
+    name Right_fingertip_2_region_1
+    production 0.085
+
+system 186 680 135
+    name Right_digit_3_region_1
+    production 0.11
+
+system 187 705 135
+    name Right_digit_4_region_1
+    production 0.11
+
+system 188 735 240
+    name Right_fingertip_4_region_1
+    production 0.085
+
+system 189 713.333 113.333
+    name Right_digit_5_region_1
+    production 0.11
+
+system 190 746.667 156.667
+    name Right_digit_5_region_2
+    production 0.11
+
+system 191 790 240
+    name Right_fingertip_5_region_1
+    production 0.085
+
+system 192 56.6667 -713.333
+    name Right_upper_lung_region_1
+    production 0.195
+
+system 193 113.333 -706.667
+    name Right_upper_lung_region_2
+    production 0.195
+
+system 194 190 -625
+    name Right_lung_region_1
+    production 0.23
+
+system 195 195 -485
+    name Right_lower_lung_region_1
+    production 0.22
+
+system 196 63.3333 360
+    name Right_hip_region_1
+    production 0.15
+
+system 197 126.667 380
+    name Right_hip_region_2
+    production 0.15
+
+system 198 203.333 466.667
+    name Right_thigh_region_1
+    production 0.155
+
+system 199 216.667 533.333
+    name Right_thigh_region_2
+    production 0.155
+
+system 200 233.333 673.333
+    name Right_knee_region_1
+    production 0.135
+
+system 201 236.667 746.667
+    name Right_knee_region_2
+    production 0.135
+
+system 202 243.333 886.667
+    name Right_shin_region_1
+    production 0.115
+
+system 203 246.667 953.333
+    name Right_shin_region_2
+    production 0.115
+
+system 204 253.333 1093.33
+    name Right_ankle_region_1
+    production 0.11
+
+system 205 256.667 1166.67
+    name Right_ankle_region_2
+    production 0.11
+
+system 206 275 1310
+    name Right_foot_region_1
+    production 0.11
+
+system 207 240 1440
+    name Right_toe_1_region_1
+    production 0.1
+
+system 208 265 1440
+    name Right_toe_2_region_1
+    production 0.1
+
+system 209 290 1440
+    name Right_toe_3_region_1
+    production 0.1
+
+system 210 315 1440
+    name Right_toe_4_region_1
+    production 0.1
+
+system 211 340 1440
+    name Right_toe_5_region_1
+    production 0.1
+
+system 212 63.3333 -196.667
+    name Stomach_region_1
+    production 0.19
+
+system 213 126.667 -193.333
+    name Stomach_region_2
+    production 0.19
+
+system 214 240 -145
+    name Spleen_region_1
+    production 0.2
+
+system 215 -66.6667 -200
+    name Liver_region_1
+    production 0.205
+
+system 216 -133.333 -200
+    name Liver_region_2
+    production 0.205
+
+system 217 -245 -140
+    name Gallbladder_region_1
+    production 0.2
+
+system 218 65 0
+    name Small_intestine_region_1
+    production 0.205
+
+system 219 180 55
+    name Jejunum_region_1
+    production 0.215
+
+system 220 255 135
+    name Ileum_region_1
+    production 0.2
+
+system 221 -65 -5
+    name Pancreas_region_1
+    production 0.19
+
+system 222 -183.333 26.6667
+    name Left_kidney_region_1
+    production 0.2
+
+system 223 -236.667 43.3333
+    name Left_kidney_region_2
+    production 0.2
+
+system 224 -75 180
+    name Colon_region_1
+    production 0.19
+
+system 225 -220 225
+    name Descending_colon_region_1
+    production 0.205
+
+system 226 50 183.333
+    name Right_kidney_region_1
+    production 0.18
+
+system 227 100 206.667
+    name Right_kidney_region_2
+    production 0.18
+
+system 228 0 400
+    name Bladder_region_1
+    production 0.15
+
+lane 0 97
+lane 1 97
+lane 1 98
+lane 1 114
+lane 1 116
+lane 2 98
+lane 2 99
+lane 2 118
+lane 2 120
+lane 3 99
+lane 3 100
+lane 3 122
+lane 3 124
+lane 4 100
+lane 4 101
+lane 5 101
+lane 5 102
+lane 5 126
+lane 5 169
+lane 6 102
+lane 6 103
+lane 6 149
+lane 6 192
+lane 7 104
+lane 7 105
+lane 8 106
+lane 8 107
+lane 9 107
+lane 9 108
+lane 9 212
+lane 9 215
+lane 10 109
+lane 10 110
+lane 10 218
+lane 10 221
+lane 11 111
+lane 11 112
+lane 11 224
+lane 11 226
+lane 12 113
+lane 12 153
+lane 12 196
+lane 12 228
+lane 13 114
+lane 13 115
+lane 14 115
+lane 15 116
+lane 15 117
+lane 16 117
+lane 17 118
+lane 17 119
+lane 18 119
+lane 19 120
+lane 19 121
+lane 20 121
+lane 21 122
+lane 21 123
+lane 22 123
+lane 23 125
+lane 24 128
+lane 24 129
+lane 25 130
+lane 25 131
+lane 26 132
+lane 26 133
+lane 27 134
+lane 27 135
+lane 28 136
+lane 28 137
+lane 29 137
+lane 29 138
+lane 29 141
+lane 29 143
+lane 29 144
+lane 29 146
+lane 30 32
+lane 30 139
+lane 30 140
+lane 30 142
+lane 31 33
+lane 31 140
+lane 32 34
+lane 32 139
+lane 32 141
+lane 32 142
+lane 33 35
+lane 33 142
+lane 34 35
+lane 34 36
+lane 34 143
+lane 35 37
+lane 36 38
+lane 36 144
+lane 36 145
+lane 36 147
+lane 37 39
+lane 37 145
+lane 38 145
+lane 38 147
+lane 38 148
+lane 39 148
+lane 40 150
+lane 40 151
+lane 41 151
+lane 41 152
+lane 42 152
+lane 43 154
+lane 43 155
+lane 44 156
+lane 44 157
+lane 45 158
+lane 45 159
+lane 46 160
+lane 46 161
+lane 47 162
+lane 47 163
+lane 48 163
+lane 48 164
+lane 48 165
+lane 48 166
+lane 48 167
+lane 48 168
+lane 49 50
+lane 49 164
+lane 50 51
+lane 50 164
+lane 50 165
+lane 51 52
+lane 51 166
+lane 52 53
+lane 52 167
+lane 52 168
+lane 53 168
+lane 54 171
+lane 54 172
+lane 55 173
+lane 55 174
+lane 56 175
+lane 56 176
+lane 57 177
+lane 57 178
+lane 58 179
+lane 58 180
+lane 59 180
+lane 59 181
+lane 59 184
+lane 59 186
+lane 59 187
+lane 59 189
+lane 60 62
+lane 60 182
+lane 60 183
+lane 61 63
+lane 61 183
+lane 62 64
+lane 62 182
+lane 62 184
+lane 62 185
+lane 63 65
+lane 63 185
+lane 64 65
+lane 64 66
+lane 64 186
+lane 65 67
+lane 66 68
+lane 66 187
+lane 66 188
+lane 66 190
+lane 67 69
+lane 67 188
+lane 68 190
+lane 68 191
+lane 69 191
+lane 70 193
+lane 70 194
+lane 71 194
+lane 71 195
+lane 72 195
+lane 73 197
+lane 73 198
+lane 74 199
+lane 74 200
+lane 75 201
+lane 75 202
+lane 76 203
+lane 76 204
+lane 77 205
+lane 77 206
+lane 78 206
+lane 78 207
+lane 78 208
+lane 78 209
+lane 78 210
+lane 78 211
+lane 79 80
+lane 79 207
+lane 80 81
+lane 80 207
+lane 80 208
+lane 81 82
+lane 81 209
+lane 82 83
+lane 82 210
+lane 82 211
+lane 83 211
+lane 84 213
+lane 84 214
+lane 85 214
+lane 86 216
+lane 86 217
+lane 87 217
+lane 88 218
+lane 88 219
+lane 89 219
+lane 89 220
+lane 90 220
+lane 91 221
+lane 91 222
+lane 92 223
+lane 93 224
+lane 93 225
+lane 94 225
+lane 95 227
+lane 96 228
+lane 103 104
+lane 105 106
+lane 108 109
+lane 110 111
+lane 112 113
+lane 124 125
+lane 126 127
+lane 127 128
+lane 129 130
+lane 131 132
+lane 133 134
+lane 135 136
+lane 138 139
+lane 138 141
+lane 139 141
+lane 140 142
+lane 141 143
+lane 143 144
+lane 144 146
+lane 144 147
+lane 145 148
+lane 146 147
+lane 149 150
+lane 153 154
+lane 155 156
+lane 157 158
+lane 159 160
+lane 161 162
+lane 164 165
+lane 165 166
+lane 166 167
+lane 167 168
+lane 169 170
+lane 170 171
+lane 172 173
+lane 174 175
+lane 176 177
+lane 178 179
+lane 181 182
+lane 181 184
+lane 182 184
+lane 183 185
+lane 184 186
+lane 186 187
+lane 187 189
+lane 187 190
+lane 188 191
+lane 189 190
+lane 192 193
+lane 196 197
+lane 198 199
+lane 200 201
+lane 202 203
+lane 204 205
+lane 207 208
+lane 208 209
+lane 209 210
+lane 210 211
+lane 212 213
+lane 215 216
+lane 222 223
+lane 226 227
+
+depots manual
+start 0 2
+start 1 4
+start 2 17
+start 3 84
+start 4 88
+start 5 3
+start 6 29
+start 7 71
+start 8 45
+start 9 21
+start 10 42
+start 11 80
+start 12 57

@@ -36,7 +36,10 @@ class Renderer:
         self._tooltip_label_font = None
         self._empire_row_rects: list[tuple[pygame.Rect, object]] = []
         self._empire_row_hit_width = 540
+        self.empire_scroll = 0
+        self._empire_scroll_limit = 0
         self._reachable_galaxy: Galaxy | None = None
+        self._reachable_revision = -1
         self._reachable_counts: dict[int, int] = {}
         self.popup = EmpirePopup()
         self.shake_timer = 0.0
@@ -45,6 +48,8 @@ class Renderer:
         self.alerts: list[str] = []
         self._space_background = None
         self._space_background_size = None
+        self._lane_layer_key = None
+        self._lane_layer = None
 
     def _recache_fonts(self):
         w = self.screen.get_width()
@@ -107,8 +112,10 @@ class Renderer:
         self._draw_hyperlanes(galaxy, player, shake_camera, valid_targets)
         self._draw_gun_ranges(galaxy, shake_camera)
         self._draw_escort_ranges(galaxy, shake_camera)
-        self._draw_fleets(galaxy, shake_camera)
+        wormhole_transits = self._draw_fleets(galaxy, shake_camera)
         self._draw_systems(galaxy, player, shake_camera, valid_targets)
+        self._draw_wormholes(galaxy, shake_camera)
+        self._draw_wormhole_transits(galaxy, shake_camera, wormhole_transits)
         self._draw_selection_box(player)
         self._draw_command_ships(galaxy, player, shake_camera)
         self._draw_combat_shots(galaxy, shake_camera)
@@ -120,11 +127,12 @@ class Renderer:
         self._draw_bottom_bar(galaxy, player)
         self._draw_hover_tooltip(galaxy, player)
         self._draw_camera_info(camera)
+        self._draw_message_log(player)
         self._draw_game_state(galaxy)
         self.popup.draw(self.screen)
 
 
-    def _draw_space_background(self) -> None:
+    def _draw_space_background(self) -> pygame.Surface:
         size = self.screen.get_size()
         if self._space_background is None or self._space_background_size != size:
             width, height = size
@@ -151,7 +159,7 @@ class Renderer:
             background.blit(stars, (0, 0))
             self._space_background = background
             self._space_background_size = size
-        self.screen.blit(self._space_background, (0, 0))
+        return self._space_background
 
     def _update_shake_state(self, galaxy, dt: float) -> None:
         fresh = [
@@ -173,6 +181,9 @@ class Renderer:
             int(math.sin(ticks * 0.07) * magnitude),
             int(math.sin(ticks * 0.09) * magnitude),
         )
+
+    def scroll_empires(self, amount):
+        self.empire_scroll = max(0, min(self._empire_scroll_limit, self.empire_scroll + amount))
 
     def empire_at(self, pos):
         for rect, empire in self._empire_row_rects:
@@ -231,9 +242,10 @@ class Renderer:
         entities.extend(
             (fleet.position, fleet.owner_id, gun_range(fleet))
             for fleet in galaxy.fleets
-            if not fleet.is_missile
+            if not fleet.is_missile and not fleet.wormhole_duration
         )
 
+        blits = []
         for world_pos, owner_id, world_radius in entities:
             radius = world_radius * zoom
             radius_i = int(radius)
@@ -251,11 +263,15 @@ class Renderer:
             surface = self._get_range_surface(radius_i, color)
 
             topleft = (int(screen_x) - radius_i - 2, int(screen_y) - radius_i - 2)
-            self.screen.blit(surface, topleft)
+            blits.append((surface, topleft))
+        if blits:
+            self.screen.blits(blits, doreturn=False)
 
     def _draw_escort_ranges(self, galaxy, camera):
         entities = []
         for empire_id, ship in galaxy.command.ships.items():
+            if ship.wormhole_duration:
+                continue
             escorts = galaxy.empires[empire_id].escorts
             if escorts < 1.0:
                 continue
@@ -395,6 +411,12 @@ class Renderer:
         offset_y = camera['offset_y']
         sw = self.screen.get_width()
         sh = self.screen.get_height()
+        key = (galaxy, id(galaxy.systems), self.screen.get_size(), zoom, offset_x, offset_y,
+               frozenset(selected), frozenset(valid_targets) if selected else None)
+        if key == self._lane_layer_key and self._lane_layer is not None:
+            self.screen.blit(self._lane_layer, (0, 0))
+            return
+        layer = self._space_background.copy()
         line_width = max(1, int((4 if selected else 3) * zoom))
 
         for first_id, second_id in galaxy.edges:
@@ -416,10 +438,142 @@ class Renderer:
             )
             color = config.LANE_HIGHLIGHT if highlighted else config.LANE_COLOR
             if highlighted:
-                pygame.draw.line(self.screen, (35, 75, 90), (first_x, first_y), (second_x, second_y), line_width + 4)
-            pygame.draw.line(self.screen, color, (first_x, first_y), (second_x, second_y), line_width)
+                pygame.draw.line(layer, (35, 75, 90), (first_x, first_y), (second_x, second_y), line_width + 4)
+            pygame.draw.line(layer, color, (first_x, first_y), (second_x, second_y), line_width)
             if highlighted:
-                pygame.draw.line(self.screen, (190, 230, 215), (first_x, first_y), (second_x, second_y), 1)
+                pygame.draw.line(layer, (190, 230, 215), (first_x, first_y), (second_x, second_y), 1)
+        self._lane_layer_key = key
+        self._lane_layer = layer
+        self.screen.blit(layer, (0, 0))
+
+    def _draw_wormholes(self, galaxy, camera):
+        if not galaxy.wormholes.links:
+            return
+        width, height = self.screen.get_size()
+        zoom = camera["zoom"]
+        radius = max(10, min(24, int(config.OWNED_STAR_RADIUS * zoom + 7)))
+        size = self.screen.get_size()
+        if getattr(self, "_wormhole_layer", None) is None or self._wormhole_layer.get_size() != size:
+            self._wormhole_layer = pygame.Surface(size, pygame.SRCALPHA)
+        layer = self._wormhole_layer
+        viewport = self.screen.get_rect()
+        for link in galaxy.wormholes.links.values():
+            phase = link.phase(galaxy.sim_time)
+            if phase == "closed":
+                continue
+            if phase == "forming":
+                color = config.WORMHOLE_FORMING_COLOR
+                label = f"FORMING {math.ceil(link.opens_at - galaxy.sim_time)}s"
+            elif phase == "closing":
+                color = config.WORMHOLE_CLOSING_COLOR
+                label = f"CLOSING {math.ceil(link.closes_at - galaxy.sim_time)}s"
+            else:
+                color = config.WORMHOLE_ACTIVE_COLOR
+                label = "PERMANENT WORMHOLE" if link.permanent else "WORMHOLE OPEN"
+            points = [(int(galaxy.systems[sid].pos.x * zoom + camera["offset_x"]),
+                       int(galaxy.systems[sid].pos.y * zoom + camera["offset_y"])) for sid in link.key]
+            text = self.tiny_font.render(label, True, color)
+            padding = max(2 * radius + 32, text.get_width() // 2 + 8, radius + text.get_height() + 8)
+            x0, y0 = min(p[0] for p in points), min(p[1] for p in points)
+            x1, y1 = max(p[0] for p in points), max(p[1] for p in points)
+            dirty = pygame.Rect(x0 - padding, y0 - padding, x1 - x0 + 2 * padding + 1, y1 - y0 + 2 * padding + 1).clip(viewport)
+            if not dirty.width or not dirty.height:
+                continue
+            layer.fill((0, 0, 0, 0), dirty)
+            if phase == "forming":
+                t = self.warn_flash_phase
+                fraction = max(0.0, min(1.0, 1.0 - (link.opens_at - galaxy.sim_time) / max(config.WORMHOLE_PRESETS[galaxy.wormholes.difficulty]["formation"][1], 0.01)))
+                ax, ay = points[0]
+                bx, by = points[1]
+                dx, dy = bx - ax, by - ay
+                length = max(1.0, math.hypot(dx, dy))
+                nx, ny = -dy / length, dx / length
+                for strand in range(3):
+                    path = [points[0]]
+                    for i in range(1, 16):
+                        f = i / 16
+                        wobble = math.sin(f * 25 + t * 6 + strand * 2) * (3 + 9 * (1 - fraction)) * math.sin(math.pi * f)
+                        path.append((int(ax + dx * f + nx * wobble), int(ay + dy * f + ny * wobble)))
+                    path.append(points[1])
+                    pygame.draw.lines(layer, (*color, 45 + strand * 20), False, path, 1)
+            else:
+                pygame.draw.line(layer, (*color, 105), points[0], points[1], 1)
+            for x, y in points:
+                if not (-radius <= x <= width + radius and -radius <= y <= height + radius):
+                    continue
+                pygame.draw.circle(layer, (*color, 120), (x, y), radius, 2)
+                pygame.draw.circle(layer, (*color, 65), (x, y), radius + 4, 1)
+                if phase == "forming":
+                    for i in range(24):
+                        angle = i * 2.399963 + t * (1.2 + i % 3 * 0.25)
+                        spiral = ((i / 24 - t * 0.22) % 1.0)
+                        distance = radius + spiral * (radius + 20) * (1.1 - fraction * 0.65)
+                        px = int(x + math.cos(angle) * distance)
+                        py = int(y + math.sin(angle) * distance)
+                        pygame.draw.circle(layer, (*color, 45 + int((1 - spiral) * 125)), (px, py), 1 + i % 2)
+                tx = max(0, min(width - text.get_width(), x - text.get_width() // 2))
+                ty = max(0, min(height - text.get_height(), y - radius - text.get_height() - 5))
+                text.set_alpha(185)
+                layer.blit(text, (tx, ty))
+            self.screen.blit(layer, dirty.topleft, dirty)
+
+    def _draw_message_log(self, player):
+        width = min(390, max(180, self.screen.get_width() // 3))
+        height = min(200, max(100, self.screen.get_height() // 4))
+        rect = pygame.Rect(self.screen.get_width() - width - 12, config.TOP_BAR_HEIGHT + 10, width, height)
+        self.message_log_rect = rect
+        if not player.message_history:
+            return
+        end = max(1, len(player.message_history) - player.message_scroll)
+        key = (id(player.message_history), len(player.message_history), end, width, height, player.message_history[-1])
+        if getattr(self, "_message_log_key", None) != key:
+            self._message_log_key = key
+            panel = pygame.Surface((width, height), pygame.SRCALPHA)
+            panel.fill((12, 19, 31, 175))
+            pygame.draw.rect(panel, (100, 145, 165, 130), panel.get_rect(), 1, border_radius=5)
+            title = self.small_font.render("EVENT LOG  /  scroll to review", True, config.TEXT)
+            panel.blit(title, (9, 5))
+            font = self.tiny_font
+            y = height - 8
+            for message in reversed(player.message_history[max(0, end - 30):end]):
+                lines = []
+                line = ""
+                for word in message.split():
+                    candidate = (line + " " + word).strip()
+                    if line and font.size(candidate)[0] > width - 22:
+                        lines.append(line)
+                        line = word
+                    else:
+                        line = candidate
+                if line:
+                    lines.append(line)
+                color = (255, 145, 145) if any(word in message.lower() for word in ("refused", "nuclear launch", "nuclear missile inbound")) else config.TEXT
+                for line in reversed(lines):
+                    y -= font.get_height()
+                    if y < 27:
+                        y = 0
+                        break
+                    panel.blit(font.render(line, True, color), (10, y))
+                y -= 5
+                if y < 27:
+                    break
+            self._message_log_layer = panel
+        self.screen.blit(self._message_log_layer, rect.topleft)
+
+    def _draw_wormhole_transits(self, galaxy, camera, incoming):
+        if not incoming:
+            return
+        width, height = self.screen.get_size()
+        for destination, (count, eta) in incoming.items():
+            point = galaxy.systems[destination].pos
+            x = int(point.x * camera["zoom"] + camera["offset_x"])
+            y = int(point.y * camera["zoom"] + camera["offset_y"])
+            if 0 <= x < width and 0 <= y < height:
+                text = self.tiny_font.render(f"{count} IN TRANSIT / {math.ceil(eta)}s", True, config.WORMHOLE_ACTIVE_COLOR)
+                x = max(0, min(width - text.get_width(), x - text.get_width() // 2))
+                y = min(height - text.get_height(), y + 18)
+                self.screen.fill(config.BACKGROUND, (x - 1, y, text.get_width() + 2, text.get_height()))
+                self.screen.blit(text, (x, y))
 
     def _draw_fleets(self, galaxy, camera):
         zoom = camera['zoom']
@@ -428,7 +582,14 @@ class Renderer:
         sw = self.screen.get_width()
         sh = self.screen.get_height()
 
+        incoming = {}
         for fleet in galaxy.fleets:
+            if fleet.wormhole_duration:
+                if fleet.owner_id == config.PLAYER_ID and not fleet.is_missile:
+                    destination = fleet.route[fleet.route_index]
+                    count, eta = incoming.get(destination, (0, 0.0))
+                    incoming[destination] = (count + int(fleet.ships), max(eta, (1.0 - fleet.segment_progress) * fleet.wormhole_duration))
+                continue
             position = fleet.position
             screen_x = position.x * zoom + offset_x
             screen_y = position.y * zoom + offset_y
@@ -519,10 +680,17 @@ class Renderer:
                 self._fleet_label_cache["___bg___" + str(label.get_width()) + "_" + str(label.get_height())] = bg
             self.screen.blit(bg, (lx - 2, ly - 1))
             self.screen.blit(label, (lx, ly))
+        return incoming
 
     def _draw_command_ships(self, galaxy, player, camera):
         zoom = camera['zoom']
         for empire_id, ship in galaxy.command.ships.items():
+            if ship.wormhole_duration:
+                if empire_id == config.PLAYER_ID:
+                    target = galaxy.systems[ship.route[ship.route_index]]
+                    label = self.tiny_font.render(f"FLAGSHIP IN TRANSIT / {math.ceil((1 - ship.segment_progress) * ship.wormhole_duration)}s", True, config.WORMHOLE_ACTIVE_COLOR)
+                    self.screen.blit(label, label.get_rect(midtop=(int(target.pos.x * zoom + camera["offset_x"]), int(target.pos.y * zoom + camera["offset_y"]) + 25)))
+                continue
             player_ship = empire_id == config.PLAYER_ID
             if not player_ship and not config.COMMAND_SHOW_ENEMY_CAPITALS:
                 continue
@@ -627,7 +795,6 @@ class Renderer:
         zoom = camera['zoom']
         offset_x = camera['offset_x']
         offset_y = camera['offset_y']
-        blink = (math.sin(self.warn_flash_phase * 8.0) + 1.0) * 0.5
 
         for missile in missiles:
             target = galaxy.systems[missile.target_id]
@@ -640,23 +807,10 @@ class Renderer:
             ty = int(target_y)
             pygame.draw.line(self.screen, (255, 60, 40), (tx - cross_half, ty - cross_half), (tx + cross_half, ty + cross_half), 2)
             pygame.draw.line(self.screen, (255, 60, 40), (tx - cross_half, ty + cross_half), (tx + cross_half, ty - cross_half), 2)
-
-        sw = self.screen.get_width()
-        flash = int(200 + 55 * blink)
-        warn_color = (flash, int(60 * blink), int(40 * blink))
-        first = missiles[0]
-        launcher_name = galaxy.empires[first.owner_id].name
-        target_name = galaxy.systems[first.target_id].name
-        extra = f"  (+{len(missiles) - 1} more)" if len(missiles) > 1 else ""
-        warn_text = f"NUCLEAR LAUNCH DETECTED: {launcher_name} targeting {target_name}{extra}"
-        banner = self.font.render(warn_text, True, warn_color)
-        bg_rect = banner.get_rect()
-        bg_rect.centerx = sw // 2
-        bg_rect.top = config.TOP_BAR_HEIGHT + 6
-        bg = pygame.Surface((bg_rect.width + 24, bg_rect.height + 10), pygame.SRCALPHA)
-        bg.fill((40, 0, 0, 200))
-        self.screen.blit(bg, (bg_rect.x - 12, bg_rect.y - 5))
-        self.screen.blit(banner, bg_rect)
+            if missile.wormhole_duration:
+                eta = math.ceil((1 - missile.segment_progress) * missile.wormhole_duration)
+                label = self.tiny_font.render(f"NUKE IN WORMHOLE / {eta}s", True, (255, 170, 125))
+                self.screen.blit(label, label.get_rect(midtop=(tx, ty + ring_radius + 3)))
 
     def _draw_nuke_target_preview(self, galaxy, player, camera) -> None:
         if not getattr(player, "nuke_targeting", False):
@@ -910,8 +1064,9 @@ class Renderer:
             self.screen.blit(label, (sx + dr + 5, sy - 8))
 
     def _reachable_count(self, galaxy: Galaxy, system_id: int) -> int:
-        if self._reachable_galaxy is not galaxy:
+        if self._reachable_galaxy is not galaxy or self._reachable_revision != galaxy.wormholes.revision:
             self._reachable_galaxy = galaxy
+            self._reachable_revision = galaxy.wormholes.revision
             self._reachable_counts = {}
         count = self._reachable_counts.get(system_id)
         if count is None:
@@ -934,6 +1089,13 @@ class Renderer:
             f"Hyperlanes: {len(galaxy.neighbors[system.id])}",
             f"Reachable systems: {reachable}",
         ]
+        for link in galaxy.wormholes.links.values():
+            if system.id in link.key:
+                remote_id = link.second if system.id == link.first else link.first
+                phase = link.phase(galaxy.sim_time)
+                seconds = (link.opens_at if phase == "forming" else link.closes_at) - galaxy.sim_time
+                countdown = f" ({max(0, math.ceil(seconds))}s)" if phase != "active" else ""
+                lines.append(f"Wormhole to {galaxy.systems[remote_id].name}: {'permanent' if link.permanent else phase}{countdown}")
         if system.owner_id is not None and galaxy.command.capital(system.owner_id) == system.id:
             if system.owner_id == config.PLAYER_ID and not galaxy.player_succession_complete:
                 lines.append("YOUR CAPITAL - Command ship docked")
@@ -1056,7 +1218,7 @@ class Renderer:
         )
         self.screen.blit(stats, stats.get_rect(midtop=(sw // 2, 14)))
         mood_surface = self.small_font.render(
-            f"Happiness: {int(player_empire.happiness)}% ({mood})",
+            f"Stability: {int(player_empire.happiness)}% ({mood})",
             True,
             mood_color,
         )
@@ -1088,16 +1250,13 @@ class Renderer:
         available = bar_height - pad_top - pad_bottom
 
         empire_count = sum(1 for empire in galaxy.empires if empire.alive)
-        empire_row_h = max(8, available // (empire_count + 1))
+        empire_row_h = max(16, available // (empire_count + 1))
 
         if self._bottom_font_key != (empire_row_h, empire_count):
             self._bottom_font_key = (empire_row_h, empire_count)
             self._empire_row_font = self._fit_font(empire_row_h, "1. Terran Union [YOU]  123 sys  99999 ships")
             self._empire_title_font = self._fit_font(empire_row_h, "GALACTIC POWERS")
 
-        if player.message:
-            message = self.small_font.render(player.message, True, config.SELECTION_COLOR)
-            self.screen.blit(message, message.get_rect(midbottom=(sw // 2, bottom_y - 6)))
 
         self._draw_empire_panel(galaxy, bottom_y, pad_top, empire_row_h, self._empire_title_font, self._empire_row_font)
 
@@ -1105,30 +1264,43 @@ class Renderer:
         left_margin = 18
         cursor_y = y + pad_top
 
+        counts = {owner: len(nodes) for owner, nodes in galaxy.ownership_groups().items()}
         ranked = sorted(
             (empire for empire in galaxy.empires if empire.alive),
-            key=lambda empire: galaxy.empire_strength(empire.id),
+            key=lambda empire: (galaxy.empire_ship_count(empire.id) + 1) * counts.get(empire.id, 0),
             reverse=True,
         )
 
-        heading = title_font.render("GALACTIC POWERS", True, config.TEXT)
-        self.screen.blit(heading, heading.get_rect(midleft=(left_margin, cursor_y)))
+        available_rows = max(1, (self.screen.get_height() - cursor_y - 4) // row_height - 1)
+        self._empire_scroll_limit = max(0, len(ranked) - available_rows)
+        self.scroll_empires(0)
+        heading_text = "GALACTIC POWERS"
+        if self._empire_scroll_limit:
+            heading_text += f"   {self.empire_scroll + 1}-{min(len(ranked), self.empire_scroll + available_rows)} of {len(ranked)} | Scroll for more"
+        heading = title_font.render(heading_text, True, config.TEXT)
+        self.screen.blit(heading, heading.get_rect(topleft=(left_margin, cursor_y)))
         cursor_y += row_height
 
         self._empire_row_rects = []
         hit_width = min(self._empire_row_hit_width, self.screen.get_width() - left_margin - 36)
 
-        for rank, empire in enumerate(ranked, start=1):
-            systems = galaxy.empire_system_count(empire.id)
+        for rank, empire in enumerate(ranked[self.empire_scroll:self.empire_scroll + available_rows], start=self.empire_scroll + 1):
+            systems = counts.get(empire.id, 0)
             ships = int(galaxy.empire_ship_count(empire.id))
             color = empire.color
             marker = "YOU" if empire.is_player else "AI"
             if empire.command_lockout > 0.0:
                 marker += " DISABLED"
             autopilot_tag = " [AUTO]" if empire.is_player and galaxy.autopilot else ""
-            text = f"{rank}. {empire.name} [{marker}]{autopilot_tag}  {systems} sys  {ships} ships"
-            surface = row_font.render(text, True, color)
-            self.screen.blit(surface, surface.get_rect(midleft=(left_margin, cursor_y)))
+            prefix = f"{rank}. "
+            suffix = f" [{marker}]{autopilot_tag}  {systems} sys  {ships} ships"
+            name = empire.name
+            max_name_width = max(18, hit_width - row_font.size(prefix + suffix)[0])
+            while len(name) > 3 and row_font.size(name)[0] > max_name_width:
+                name = name[:-4] + "..."
+            text = prefix + name + suffix
+            surface = row_font.render(text, True, color if sum(color) >= 130 else config.COMMAND_DARK_EMPIRE_MARKER_COLOR)
+            self.screen.blit(surface, surface.get_rect(midleft=(left_margin, cursor_y + row_height // 2)))
             row_rect = pygame.Rect(left_margin, cursor_y, hit_width, row_height)
             self._empire_row_rects.append((row_rect, empire))
             cursor_y += row_height

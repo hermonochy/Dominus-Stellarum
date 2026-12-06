@@ -4,7 +4,6 @@ from . import config
 from . import ui
 from .ai import AIController
 from .galaxy import Galaxy
-from .galaxy_generation import active_empire_indices, load_galaxy
 from .menu import MainMenu
 from .player import PlayerController
 from .renderer import Renderer
@@ -66,6 +65,9 @@ class GameApp:
         self._save_dialog_overlay_size = None
         self._save_dialog_fonts = {}
 
+        self._last_logged_alliance_request = None
+        self.alliance_request_rects = {}
+        self.alliance_font = None
         self.panning = False
         self.pan_start_screen = (0, 0)
         self.pan_start_offset = (0.0, 0.0)
@@ -101,23 +103,84 @@ class GameApp:
                 simulation_dt = dt * self.speed
                 self.galaxy.update(simulation_dt, visual_dt=dt)
                 self.ai.update(simulation_dt)
-                self._drain_pending_messages()
+            self._drain_pending_messages()
+            self._drain_alliance_notices()
 
             self.renderer.screen = self.screen
             self.renderer.draw(self.galaxy, self.player, self.paused, self.speed, self.camera, dt)
+            self._draw_alliance_notifications(dt)
             if self.save_dialog_visible:
                 self._draw_save_dialog()
             pygame.display.flip()
 
         pygame.quit()
 
-    def _drain_pending_messages(self) -> None:
-        if not self.galaxy.pending_messages:
+    def _draw_alliance_notifications(self, dt):
+        self.alliance_request_rects = {}
+        director = self.galaxy.alliances
+        if not director.notifications_allowed():
             return
-        message = self.galaxy.pending_messages.pop(0)
-        if len(self.galaxy.pending_messages) < 2:
+        if self.renderer.popup.visible or self.save_dialog_visible:
+            return
+        if self.alliance_font is None:
+            self.alliance_font = pygame.font.Font(None, 23)
+        font = self.alliance_font
+        log_rect = self.renderer.message_log_rect
+        y = log_rect.bottom + 6
+        width = log_rect.width
+        left = log_rect.left
+        request = director.incoming()
+        if request is None:
+            return
+        a, b, enemy = request
+        lines = self.renderer.popup._get_wrapped(f"{director.name(a)} requests an alliance against {director.name(enemy)}.", 23, width - 20)
+        text_height = len(lines) * font.get_height()
+        rect = pygame.Rect(left, y, width, text_height + 58)
+        backdrop = pygame.Surface(rect.size, pygame.SRCALPHA)
+        backdrop.fill((12, 19, 31, 200))
+        self.screen.blit(backdrop, rect.topleft)
+        pygame.draw.rect(self.screen, config.SELECTION_COLOR, rect, 2, border_radius=5)
+        for index, line in enumerate(lines):
+            label = font.render(line, True, config.TEXT)
+            self.screen.blit(label, label.get_rect(midtop=(rect.centerx, y + 9 + index * font.get_height())))
+        for action, text, offset in (("accept", "Accept", -110), ("decline", "Decline", 5)):
+            button = pygame.Rect(rect.centerx + offset, y + text_height + 17, 105, 30)
+            pygame.draw.rect(self.screen, config.PANEL_LIGHT, button, border_radius=4)
+            pygame.draw.rect(self.screen, config.LANE_HIGHLIGHT, button, 1, border_radius=4)
+            label = font.render(text, True, config.TEXT)
+            self.screen.blit(label, label.get_rect(center=button.center))
+            self.alliance_request_rects[action] = (button, request)
+        self.alliance_request_rects["panel"] = (rect, request)
+
+    def _handle_alliance_event(self, event):
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return False
+        director = self.galaxy.alliances
+        for action, (rect, request) in self.alliance_request_rects.items():
+            if rect.collidepoint(event.pos):
+                if action != "panel" and request == director.incoming():
+                    director.respond(request[1], request[0], action == "accept")
+                    self.alliance_request_rects = {}
+                return True
+        return False
+
+    def _drain_pending_messages(self) -> None:
+        for message in self.galaxy.pending_messages:
             self.player._set_message(message)
         self.galaxy.pending_messages.clear()
+
+    def _drain_alliance_notices(self):
+        director = self.galaxy.alliances
+        director.prune_notices()
+        for message in director.notices:
+            self.player._set_message(message)
+        director.notices.clear()
+        director.notice_participants.clear()
+        request = director.incoming()
+        if request is not None and request != self._last_logged_alliance_request:
+            a, _, enemy = request
+            self.player._set_message(f"{director.name(a)} requests an alliance against {director.name(enemy)}.")
+        self._last_logged_alliance_request = request
 
     def _run_menu_frame(self):
         for event in pygame.event.get():
@@ -125,6 +188,9 @@ class GameApp:
                 self.running = False
                 return
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                if self.menu.empire_picker:
+                    self.menu.handle_event(event)
+                    continue
                 if self.menu.page != "main" and not (
                     self.menu.rename_dialog_visible or self.menu.confirm_delete_visible
                 ):
@@ -153,9 +219,12 @@ class GameApp:
 
     def _start_game(self):
         try:
-            layout = load_galaxy(self.menu.galaxy_file) if self.menu.galaxy_file is not None else None
+            self.menu.refresh_galaxy_roster()
+            if self.menu._roster_error:
+                raise ValueError(self.menu._roster_error)
+            layout = self.menu._map_layout
             if layout is not None:
-                layout.validate(playable=True, empire_indices=active_empire_indices(config.EMPIRE_COUNT, config.PLAYER_EMPIRE_INDEX))
+                layout.validate(playable=True, empire_indices=layout.selected_empires(config.EMPIRE_COUNT, config.PLAYER_EMPIRE_INDEX))
             galaxy = Galaxy(layout=layout)
         except (OSError, ValueError) as exc:
             self.menu.start_requested = False
@@ -287,6 +356,16 @@ class GameApp:
                 self.renderer.popup.handle_event(event)
                 continue
 
+            log_rect = getattr(self.renderer, "message_log_rect", None)
+            if self.player.message_history and log_rect is not None:
+                if event.type == pygame.MOUSEWHEEL and log_rect.collidepoint(pygame.mouse.get_pos()):
+                    self.player.message_scroll = max(0, min(len(self.player.message_history) - 1, self.player.message_scroll + event.y))
+                    continue
+                if event.type == pygame.MOUSEBUTTONDOWN and log_rect.collidepoint(event.pos):
+                    continue
+            if self._handle_alliance_event(event):
+                continue
+
             if event.type == pygame.VIDEORESIZE and not self.fullscreen:
                 self.screen = pygame.display.set_mode((event.w, event.h), self.flags)
                 self.camera['offset_x'] = event.w // 2 - config.GALAXY_CENTER_X * self.camera['zoom']
@@ -297,7 +376,13 @@ class GameApp:
                 if self._handle_key(event.key):
                     continue
 
+            if event.type == pygame.MOUSEWHEEL and pygame.mouse.get_pos()[1] >= self.screen.get_height() - int(ui.bottom_bar_height):
+                self.renderer.scroll_empires(-event.y * 3)
+                continue
+
             if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button in (4, 5) and event.pos[1] >= self.screen.get_height() - int(ui.bottom_bar_height):
+                    continue
                 if event.button == 1:
                     self._empire_row_click(event.pos)
                 elif event.button == pygame.BUTTON_MIDDLE:
@@ -594,12 +679,15 @@ class GameApp:
 
     def _new_game(self, galaxy=None):
         self.renderer.popup.close()
+        self.renderer.empire_scroll = 0
         self.galaxy = galaxy if galaxy is not None else Galaxy(layout=self.active_layout)
         if self.player is None:
             self.player = PlayerController(self.galaxy)
         else:
             self.player.set_galaxy(self.galaxy)
         self.ai = AIController(self.galaxy)
+        self._last_logged_alliance_request = None
+        self.alliance_request_rects = {}
         self.paused = False
         self.speed_index = config.DEFAULT_SPEED_INDEX
         self.camera['zoom'] = 1.0

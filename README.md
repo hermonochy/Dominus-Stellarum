@@ -72,13 +72,14 @@ python3 main.py
 
 ## How to play
 
-You begin with a home system and a fleet. Systems under your control produce ships over time. Expand into neutral territory, reinforce vulnerable borders, and attack rival empires. Fleets travel along the hyperlanes shown on the map, so controlling routes and chokepoints is key. The objective is simple: to become the **last empire controlling the galaxy**. Victory is awarded when one empire controls every system; AI empires can win too.
+You begin with a home system and a fleet. Systems under your control produce ships over time. Expand into neutral territory, reinforce vulnerable borders, and attack rival empires. Fleets travel along the hyperlanes shown on the map, so controlling routes and chokepoints is key. The objective is simple: to become the **last empire standing**. Victory is awarded when only one empire remains; AI empires can win too.
 
 #### Controls
 
 | Action | Control |
 | --- | --- |
 | Select one of your systems | Left mouse button |
+| Toggle selection of one or more systems | Ctrl or Shift + click / drag selection box |
 | Send a fleet to a system | Right mouse button |
 | Pan the view | Drag with middle mouse button / Arrow keys |
 | Toggle a gathering point | Click planet with middle mouse button |
@@ -122,6 +123,8 @@ Losing a command ship is a serious blow. All new orders are blocked for 180 simu
 
 If you lose your command ship, the consequences are permanent. When the disruption ends, the succession completes: your former empire passes to AI control and the game continues without you. You can watch it fight on, but you can no longer issue orders—and if that empire goes on to conquer the galaxy, the game records it as a defeat. You died, and your empire won without you.
 
+The surviving, unlaunched nuclear arsenal is inherited by the empire controlling the system where a command ship is lost, regardless of who caused its destruction. A ship lost in transit leaves its arsenal at the nearest star; if that star is unoccupied, the missiles form a recoverable depot. A strike on a capital that remains under its original owner preserves that owner's stock. If an empire loses its last system before its replacement command ship is established, its remaining stock passes to the final system's new owner. Missiles already launched continue to their targets.
+
 AI empires face the same risk, and their command ships are handled by the same director: an AI capital quietly relocates toward safer systems whenever it is threatened or when a better-defended world lies further behind the lines. Hunting down an enemy capital therefore takes patience, and enemy capitals are not marked on the map.
 
 ##### Escorts
@@ -146,7 +149,16 @@ Gathering points persist even if the system changes hands — place one deep in 
 
 #### Nuclear Warfare
 
-Arm nuclear targeting with N, then right-click an enemy system to launch. The missile destroys all ships in its blast radius and damages nearby system production. Both launcher and victim suffer citizen morale penalties—use carefully to avoid triggering rebellions.
+Arm nuclear targeting with N, then right-click a target system to launch. The missile destroys all ships in its blast radius and damages nearby system production. Both launcher and victim suffer citizen morale penalties—use carefully to avoid triggering rebellions. AI launch decisions account for expected enemy damage, friendly collateral, their own losses, and flagship safety. 
+
+#### Diplomacy and Alliances
+
+Every pair of empires has a symmetrical relationship from -100 to +100. Negative values mean hostility, zero is neutrality, positive values mean friendliness, and a formally agreed relationship above +90 represents an alliance. Military and territorial losses cause proportional diplomatic damage. Neutral and friendly empires do not automatically attack each other; but deliberate invasions or unauthorised military transit initiate hostilities.
+
+- Open an empire's dossier from the Galactic Powers panel and choose **Diplomacy** to inspect its relationships, active alliances and pending requests.
+- Use **Request Alliance** to propose cooperation against a stronger shared enemy. Both empires must be hostile toward the enemy and geographically able to fight it. AI requests can be accepted or declined through the notification panel.
+- Multiple empires can cooperate in a coalition against the same dominant enemy, with each agreement requiring mutual consent. They retain independent fleets and cannot cross one another's territory without breaking their alliance.
+- Alliances dissolve when their enemy is defeated or sufficiently weakened. Temporary loss of a shared frontier has a grace period of 30 simulation seconds. Former allies return to friendly relations, but only one empire can ultimately win.
 
 #### Revolts and Betrayals
 
@@ -156,6 +168,10 @@ Empires grow restless after heavy casualties or nuclear strikes. When citizen ha
 - Revolt: Multiple systems in a sector rise together, forming a new independent rebellion
 
 Maintain morale by capturing new territory or reduce casualties. Neglect invites revolt.
+
+#### Wormholes (Hard and Brutal)
+
+Temporary wormholes can connect distant systems, creating invasion routes around established borders. Translucent purple rings, swirling dust and a flickering path mark a forming wormhole; it cannot be traversed until the formation countdown ends. it cannot be traversed until the formation countdown ends. Cyan marks an open wormhole, and orange warns of imminent closure. Only the closing warning reveals its remaining lifetime. Normal fleet orders automatically consider open wormholes, and ships already inside finish crossing even if the entrance closes. Fleets not yet inside are rerouted; if no permitted route remains they retreat or wait for a legal route. Fleets inside a wormhole are outside normal combat space until they emerge. Hard has infrequent wormholes and longer formation warnings; Brutal has more frequent, less predictable openings. 
 
 ### Galaxy Editor
 
@@ -176,13 +192,18 @@ The editor allows you to:
 - **Create systems:** Place, move, and delete star systems.
 - **Edit systems:** Assign custom names and production values. Unspecified values use defaults.
 - **Create hyperlanes:** Connect systems with hyperlanes. Hyperlanes cannot cross or overlap.
-- **Set empire starting positions:** Assign a starting system to any predefined empire. Empires without assigned starts receive automatically generated starting positions.
+- **Place permanent wormholes:** Choose **6 WORMHOLE** and click two distinct stars. Repeat the same pair to remove the connection. Cyan lines and rings mark permanent wormholes. They can cross ordinary hyperlanes, open immediately on all difficulties, and never close. Fleets, flagships and missiles use them through normal movement. Random temporary wormholes remain limited to Hard and Brutal.
+- **Place nuclear depots:** Choose **7 NUKE DEPOT**, enter the desired stock in **Depot stock**, and click a star. Orange `N:` markers show authored stocks in the editor. Set the stock to zero and click a star to remove its depot. The first placement switches the map to manual depots, with no additional random stock. The depot mode button switches between random placement and an empty manual list; switching to random clears authored depots. Depots are hidden during play and awarded once to the first owner, including an empire starting on that star.
+- **Manage empires:** Click the empire name in the sidebar to open the scrollable **Manage Empires** window. Add a custom empire or copy any default template, edit existing empires, and remove those you do not want. Edits apply only to this galaxy, never to `config.py`.
+- **Edit personalities and colours:** On the Profile tab, click a field, type its new value and press Enter. Colours use six-digit hexadecimal RGB values (for example `70AAFF`), with a colour preview. All nine personality attributes can be edited independently.
+- **Set initial diplomacy:** The Initial Diplomacy tab edits symmetric starting relationships with every other empire. Values range from -100 to +90; alliances above +90 must be negotiated in-game. Scroll to access longer lists.
+- **Set empire starting positions:** Select an empire and choose the Empire Start tool, then click a star. Clear an assigned start or use Place Empire Starts to distribute unassigned empires automatically. Removing an empire clears its start and all relationship entries involving it. Each empire needs a distinct starting system.
 - **Generate random galaxies:** Click **GENERATE RANDOM GALAXY**, enter the number of spiral arms and star systems, and generate a galaxy using the same generator as the main game.
 - **Save and load galaxies:** Save your creations as human-readable `.galaxy` files and reopen them for further editing.
 
 When the hyperlane tool is selected, hyperlanes become thicker and brighter for easier editing.
 
-Use the mouse wheel to zoom and middle-click drag to pan around the galaxy.
+Use the mouse wheel to zoom over the map, scroll the sidebar or empire lists, and middle-click drag to pan around the galaxy. Generating a new star layout retains the current empire roster and replaces its starting positions.
 
 #### Playing Custom Galaxies
 
@@ -190,14 +211,15 @@ Use the mouse wheel to zoom and middle-click drag to pan around the galaxy.
 2. Save it.
 3. Launch the game using `python main.py`.
 4. Select your saved galaxy from the **Galaxy Map** setting in the main menu.
-5. Choose how many empires will participate and start the game.
+5. Click **Your empire** to open the scrollable selection list, choose a faction from that galaxy and start the game. The custom galaxy determines the star and empire counts; all empires in its roster participate. Random galaxies still use the default empire templates and allow a configurable empire count.
 
-Empire starting positions are associated with specific empires, regardless of the number of empires selected for the game.
+Custom galaxy files use the `galaxy` format. They store every empire's stable ID, name, RGB colour, starting missiles and happiness, personality profile, initial relationships and assigned start, so the file can be shared without any additional definition files. 
+
+Custom empire identities and source galaxy definitions are also preserved in normal campaign saves. The game editor edits initial layouts, not campaign saves; it does not place arbitrary fleets or pre-owned regions.
 
 ## Future Work
 
-- Alliances
 - Storyline
-- Power boosts
+- Smarter AI's
 - Better balance
-- Different empire personalities
+- Optimisation

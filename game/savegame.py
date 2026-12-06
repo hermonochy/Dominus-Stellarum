@@ -9,6 +9,7 @@ import pygame
 
 from . import config
 from .galaxy import Galaxy
+from .empire_roster import EmpireRoster
 from .galaxy_generation import GalaxyLayout, SystemSpec
 from .models import CombatImpact, Empire, Explosion, Fleet, StarSystem, CommandShip
 
@@ -175,6 +176,9 @@ def save_game(
 
     galaxy_state = {
         "empire_count": galaxy.empire_count,
+        "diplomacy": galaxy.diplomacy.snapshot(),
+        "alliances": galaxy.alliances.snapshot(),
+        "wormholes": galaxy.wormholes.snapshot(),
         "active_empire_indices": list(galaxy._active_empire_indices),
         "player_id": config.PLAYER_ID,
         "next_fleet_id": galaxy.next_fleet_id,
@@ -190,6 +194,7 @@ def save_game(
         "pending_messages": galaxy.pending_messages,
         "rebellion_timer": galaxy.rebellion_timer,
         "casualty_accum": galaxy._casualty_accum,
+        "recent_defections": galaxy.recent_defections,
         "prev_owners": galaxy._prev_owners,
         "sim_time": galaxy.sim_time,
         "colonization_history": galaxy.colonization_history,
@@ -210,10 +215,14 @@ def save_game(
                 for spec in sorted(galaxy.layout.systems, key=lambda item: item.id)
             ],
             "edges": sorted(galaxy.layout.edges),
+            "permanent_wormholes": sorted(galaxy.layout.permanent_wormholes),
+            "nuclear_depots": galaxy.layout.nuclear_depots,
             "starts": galaxy.layout.starts,
+            "roster": None if galaxy.layout.roster is None else galaxy.layout.roster.snapshot(),
         },
         "edges": sorted(galaxy.edges),
         "command_ai_relocation_cooldowns": galaxy.command.ai_relocation_cooldowns,
+        "personality_rng_state": galaxy.personality_rng.getstate(),
         "config_values": {
             key: value
             for key, value in vars(config).items()
@@ -234,6 +243,7 @@ def save_game(
         "nuclear_lockouts": ai.nuclear_lockouts,
         "dominance_detected": ai.dominance_detected,
         "spite_detectors": ai.spite_detectors,
+        "stalled_since": ai.stalled_since,
         "rng_state": ai.rng.getstate(),
     }
     _section(lines, "ai", ai_state)
@@ -248,6 +258,7 @@ def save_game(
         "nuke_targeting": player.nuke_targeting,
         "command_mode": player.command_mode,
         "message": player.message,
+        "message_history": player.message_history,
         "message_timer": player.message_timer,
     }
     _section(lines, "player", player_state)
@@ -268,6 +279,8 @@ def save_game(
             "command_lockout": empire.command_lockout,
             "command_losses": empire.command_losses,
             "escorts": empire.escorts,
+            "personality": dict(empire.personality),
+            "definition_id": empire.definition_id,
         })
 
     for system in galaxy.systems:
@@ -296,6 +309,10 @@ def save_game(
             "position": _vector(fleet.position),
             "siege_target_id": fleet.siege_target_id,
             "is_missile": fleet.is_missile,
+            "aggressive_order": fleet.aggressive_order,
+            "blocked_since": fleet.blocked_since,
+            "wormhole_duration": fleet.wormhole_duration,
+            "wormhole_retry_at": fleet.wormhole_retry_at,
         })
 
     for empire_id, ship in sorted(galaxy.command.ships.items()):
@@ -308,6 +325,9 @@ def save_game(
             "route_index": ship.route_index,
             "segment_progress": ship.segment_progress,
             "destination_id": ship.destination_id,
+            "aggressive_order": ship.aggressive_order,
+            "blocked_since": ship.blocked_since,
+            "wormhole_duration": ship.wormhole_duration,
         })
 
     for index, explosion in enumerate(galaxy.explosions):
@@ -351,12 +371,18 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         if key.isupper():
             setattr(config, key, value)
 
+    for difficulty, preset in config.DIFFICULTY_PRESETS.items():
+        preset["WORMHOLE_DIFFICULTY"] = difficulty
+    if "WORMHOLE_DIFFICULTY" not in state.get("config_values", {}):
+        config.WORMHOLE_DIFFICULTY = next((name for name, preset in config.DIFFICULTY_PRESETS.items()
+            if all(getattr(config, key, None) == value for key, value in preset.items() if key != "WORMHOLE_DIFFICULTY")), "Normal")
+
     active_empire_indices = list(state["active_empire_indices"])
     player_id = int(state["player_id"])
     if (
         not active_empire_indices
         or len(active_empire_indices) != len(set(active_empire_indices))
-        or any(index not in range(len(config.EMPIRES)) for index in active_empire_indices)
+        or any(type(index) is not int or index < 0 for index in active_empire_indices)
         or player_id not in range(len(active_empire_indices))
     ):
         raise ValueError("Save file contains invalid player empire data")
@@ -381,7 +407,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         edges.add((first, second))
 
     runtime_layout = GalaxyLayout(specs, edges)
-    runtime_layout.validate(playable=True, empire_indices=active_empire_indices)
+    runtime_layout.validate(playable=True)
 
     layout_data = state.get("source_layout")
     saved_layout = None
@@ -389,7 +415,10 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         layout_specs = [SystemSpec(int(sid), float(x), float(y), str(name), production) for sid, x, y, name, production in layout_data["systems"]]
         layout_edges = {tuple(sorted((int(first), int(second)))) for first, second in layout_data["edges"]}
         layout_starts = {int(key): int(value) for key, value in layout_data["starts"].items()}
-        saved_layout = GalaxyLayout(layout_specs, layout_edges, layout_starts)
+        roster_data = layout_data.get("roster")
+        saved_layout = GalaxyLayout(layout_specs, layout_edges, layout_starts, EmpireRoster.restore(roster_data) if roster_data is not None else None)
+        saved_layout.permanent_wormholes = {tuple(pair) for pair in layout_data.get("permanent_wormholes", [])}
+        saved_layout.nuclear_depots = layout_data.get("nuclear_depots")
         saved_layout.validate()
 
     config.EMPIRE_COUNT = len(active_empire_indices)
@@ -397,7 +426,12 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     config.PLAYER_ID = player_id
 
     dummy_starts = {empire: system_id for empire, system_id in zip(active_empire_indices, sorted(systems_by_id))}
-    construction_layout = GalaxyLayout(specs, edges, dummy_starts)
+    roster = saved_layout.roster if saved_layout is not None else None
+    if roster is not None and set(active_empire_indices) != set(roster.empires):
+        raise ValueError("Save file empire roster does not match its starting empires")
+    if roster is None and any(index >= len(config.EMPIRES) for index in active_empire_indices):
+        raise ValueError("Save file is missing custom empire definitions")
+    construction_layout = GalaxyLayout(specs, edges, dummy_starts, roster)
     galaxy = Galaxy(layout=construction_layout)
     galaxy.layout = saved_layout
     galaxy.empire_count = int(state["empire_count"])
@@ -419,6 +453,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         )
         for _, entry in system_entries
     ]
+    if "personality_rng_state" in state:
+        galaxy.personality_rng.setstate(state["personality_rng_state"])
     galaxy.empires = [
         Empire(
             id=int(entry["id"]),
@@ -433,6 +469,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             command_lockout=float(entry["command_lockout"]),
             command_losses=int(entry["command_losses"]),
             escorts=float(entry["escorts"]),
+            personality=entry.get("personality", {}),
+            definition_id=entry.get("definition_id", active_empire_indices[entry["id"]] if entry["id"] < len(active_empire_indices) else None),
         )
         for _, entry in empire_entries
     ]
@@ -450,6 +488,10 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             position=pygame.Vector2(entry["position"]),
             siege_target_id=entry["siege_target_id"],
             is_missile=bool(entry["is_missile"]),
+            aggressive_order=bool(entry.get("aggressive_order", False)),
+            blocked_since=entry.get("blocked_since"),
+            wormhole_duration=float(entry.get("wormhole_duration", 0.0)),
+            wormhole_retry_at=float(entry.get("wormhole_retry_at", 0.0)),
         )
         for _, entry in sorted(snapshot["fleets"], key=lambda item: item[0])
     ]
@@ -463,6 +505,9 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             route_index=int(entry["route_index"]),
             segment_progress=float(entry["segment_progress"]),
             destination_id=entry["destination_id"],
+            wormhole_duration=float(entry.get("wormhole_duration", 0.0)),
+            aggressive_order=bool(entry.get("aggressive_order", False)),
+            blocked_since=entry.get("blocked_since"),
         )
         for owner_id, entry in snapshot["command_ships"]
     }
@@ -487,6 +532,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     galaxy.pending_messages = list(state["pending_messages"])
     galaxy.rebellion_timer = float(state["rebellion_timer"])
     galaxy._casualty_accum = dict(state["casualty_accum"])
+    galaxy.recent_defections = dict(state.get("recent_defections", {}))
     galaxy._prev_owners = dict(state["prev_owners"])
     galaxy.sim_time = float(state["sim_time"])
     galaxy.colonization_history = {int(key): list(value) for key, value in state["colonization_history"].items()}
@@ -519,12 +565,16 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             peak_radius=float(entry["peak_radius"]),
         )
         for _, entry in sorted(snapshot["explosions"], key=lambda item: item[0])
+        if not entry.get("aborted", False)
     ]
     galaxy.path_cache = {}
     galaxy._ship_count_cache = None
     galaxy.spatial_grid = {}
     galaxy._build_spatial_grid()
+    galaxy.diplomacy.restore(state.get("diplomacy"), active_empire_indices, roster)
     config.PLAYER_ID = player_id
+    galaxy.alliances.restore(state.get("alliances"))
+    galaxy.wormholes.restore(state.get("wormholes"))
     return galaxy
 
 
@@ -538,8 +588,9 @@ def restore_ai(ai, state: dict) -> None:
     ai.massing_stage_point = dict(state["massing_stage_point"])
     ai.massing_timer = dict(state["massing_timer"])
     ai.nuclear_lockouts = dict(state["nuclear_lockouts"])
-    ai.dominance_detected = dict(state["dominance_detected"])
-    ai.spite_detectors = dict(state["spite_detectors"])
+    ai.dominance_detected = {key: value for key, value in state["dominance_detected"].items() if isinstance(key, tuple) and len(key) == 2}
+    ai.spite_detectors = {key: value for key, value in state["spite_detectors"].items() if isinstance(key, tuple) and len(key) == 2}
+    ai.stalled_since = dict(state.get("stalled_since", {}))
     ai.rng.setstate(state["rng_state"])
 
 
@@ -558,4 +609,6 @@ def restore_player(player, state: dict) -> None:
     player.nuke_targeting = bool(state["nuke_targeting"])
     player.command_mode = bool(state["command_mode"])
     player.message = str(state["message"])
+    player.message_history = list(state.get("message_history", [player.message] if player.message else []))
+    player.message_scroll = 0
     player.message_timer = float(state["message_timer"])

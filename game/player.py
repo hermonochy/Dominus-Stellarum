@@ -17,7 +17,7 @@ class PlayerController:
         self._selection_drag_current: tuple[int, int] | None = None
         self._selection_dragging = False
         self._selection_drag_modifiers = 0
-        self._valid_target_cache_key: tuple[int, ...] | None = None
+        self._valid_target_cache_key: tuple[int, tuple[int, ...]] | None = None
         self._valid_target_cache: set[int] = set()
 
         self.send_percent = (
@@ -30,6 +30,8 @@ class PlayerController:
 
         self.message = ""
         self.message_timer = 0.0
+        self.message_history = []
+        self.message_scroll = 0
 
     def set_galaxy(
         self,
@@ -52,6 +54,8 @@ class PlayerController:
         self.command_mode = False
         self.message = ""
         self.message_timer = 0.0
+        self.message_history = []
+        self.message_scroll = 0
 
     def _screen_height(self) -> int:
         surface = pygame.display.get_surface()
@@ -87,12 +91,6 @@ class PlayerController:
             if hovered is None
             else hovered.id
         )
-
-        if self.message_timer > 0:
-            self.message_timer -= dt
-
-            if self.message_timer <= 0:
-                self.message = ""
 
         self._validate_selection()
 
@@ -206,7 +204,7 @@ class PlayerController:
             self._set_message("You can only select your own systems.")
             return
 
-        if ctrl_held:
+        if ctrl_held or shift_held:
             if system.id in self.selected_system_ids:
                 self.selected_system_ids.remove(system.id)
                 if self.selected_system_id == system.id:
@@ -214,9 +212,6 @@ class PlayerController:
             else:
                 self.selected_system_ids.add(system.id)
                 self.selected_system_id = system.id
-        elif shift_held:
-            self.selected_system_ids.add(system.id)
-            self.selected_system_id = system.id
         else:
             self.selected_system_ids = {system.id}
             self.selected_system_id = system.id
@@ -263,10 +258,8 @@ class PlayerController:
         ctrl_held = bool(modifiers & pygame.KMOD_CTRL)
         shift_held = bool(modifiers & pygame.KMOD_SHIFT)
 
-        if ctrl_held:
+        if ctrl_held or shift_held:
             self.selected_system_ids.symmetric_difference_update(selected)
-        elif shift_held:
-            self.selected_system_ids.update(selected)
         else:
             self.selected_system_ids = selected
 
@@ -318,6 +311,7 @@ class PlayerController:
                 return
             capital.ships -= step
             empire.escorts += step
+            self.galaxy._ship_count_cache = None
             self._set_message(f"{empire.escorts:.0f} escorts guarding the command ship (+{step}).")
         else:
             step = min(config.ESCORT_RECRUIT_STEP, int(empire.escorts))
@@ -326,6 +320,7 @@ class PlayerController:
                 return
             empire.escorts -= step
             capital.ships += step
+            self.galaxy._ship_count_cache = None
             self._set_message(f"{empire.escorts:.0f} escorts remaining; {step} returned to {capital.name}.")
 
     def _right_click(
@@ -344,7 +339,7 @@ class PlayerController:
             target = self.galaxy.system_at(world_pos)
             if target is None:
                 return
-            if self.galaxy.command.move(config.PLAYER_ID, target.id):
+            if self.galaxy.command.move(config.PLAYER_ID, target.id, explicit=True):
                 self._set_message(f"Command ship relocating to {target.name}.")
             else:
                 self._set_message("Select a different friendly system reachable through your territory.")
@@ -372,6 +367,7 @@ class PlayerController:
         launched_count = 0
         launched_ships = 0
         route_hops = 0
+        uses_wormhole = False
         unavailable = 0
         for source_id in sorted(self.selected_system_ids):
             if target.id == source_id:
@@ -387,15 +383,17 @@ class PlayerController:
 
             if self.use_percent:
                 amount = int(source.ships * max(0, min(100, self.send_percent)) / 100)
-                launched = self.galaxy._launch_exact(source.id, target.id, amount, route) if amount > 0 else False
+                launched = self.galaxy._launch_exact(source.id, target.id, amount, route, explicit=True) if amount > 0 else False
             else:
                 amount = max(0, int(self.send_count))
-                launched = self.galaxy._launch_exact(source.id, target.id, amount, route) if amount > 0 else False
+                launched = self.galaxy._launch_exact(source.id, target.id, amount, route, explicit=True) if amount > 0 else False
 
             if launched:
                 launched_count += 1
                 launched_ships += amount
                 route_hops = max(route_hops, len(route) - 1)
+                if self.galaxy.wormholes.active and not uses_wormhole:
+                    uses_wormhole = any(self.galaxy.wormholes.edge(a, b) is not None for a, b in zip(route, route[1:]))
             else:
                 unavailable += 1
 
@@ -407,6 +405,8 @@ class PlayerController:
         source_desc = f"{launched_count} system" if launched_count == 1 else f"{launched_count} systems"
         order_desc = f"{self.send_percent}%" if self.use_percent else f"{self.send_count} ships"
         suffix = f", {unavailable} unavailable" if unavailable else ""
+        if uses_wormhole:
+            suffix += ", via wormhole"
         self._set_message(
             f"{action} {target.name} from {source_desc} ({order_desc}, {launched_ships} ships, up to {route_hops} hyperlanes{suffix})"
         )
@@ -474,8 +474,12 @@ class PlayerController:
         self,
         message: str,
     ) -> None:
+        if not self.message_history or self.message_history[-1] != message:
+            self.message_history.append(message)
+            if self.message_scroll:
+                self.message_scroll += 1
         self.message = message
-        self.message_timer = 2.5
+        self.message_timer = 0.0
 
     def valid_target_ids(self) -> set[int]:
         if self.galaxy.player_succession_complete:
@@ -490,8 +494,10 @@ class PlayerController:
 
         if not self.selected_system_ids and self.selected_system_id is None:
             return set()
-        if self._valid_target_cache_key is None:
+        revision = self.galaxy.wormholes.revision
+        if self._valid_target_cache_key is None or self._valid_target_cache_key[0] != revision:
             selected = tuple(sorted(self.selected_system_ids or {self.selected_system_id}))
+            cache_key = (revision, selected)
             selected_set = set(selected)
             visited: set[int] = set()
             targets: set[int] = set()
@@ -506,12 +512,12 @@ class PlayerController:
                         continue
                     visited.add(current)
                     component.add(current)
-                    stack.extend(self.galaxy.neighbors.get(current, set()) - visited)
+                    stack.extend(self.galaxy.travel_neighbors.get(current, set()) - visited)
                 if len(component.intersection(selected_set)) > 1:
                     targets.update(component)
                 else:
                     targets.update(component - selected_set)
-            self._valid_target_cache_key = selected
+            self._valid_target_cache_key = cache_key
             self._valid_target_cache = targets
         return self._valid_target_cache
 

@@ -1,7 +1,9 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import pygame
+
+from .personality import profile_for
 
 
 @dataclass
@@ -18,6 +20,11 @@ class Empire:
     command_lockout: float = 0.0
     command_losses: int = 0
     escorts: float = 0.0
+    personality: dict[str, int] = field(default_factory=dict)
+    definition_id: Optional[int] = None
+
+    def __post_init__(self):
+        self.personality = profile_for(self.name, self.id, saved=self.personality)
 
 
 @dataclass
@@ -45,6 +52,10 @@ class Fleet:
     position: pygame.Vector2 = None
     siege_target_id: Optional[int] = None
     is_missile: bool = False
+    aggressive_order: bool = False
+    blocked_since: Optional[float] = None
+    wormhole_duration: float = 0.0
+    wormhole_retry_at: float = 0.0
 
     def __post_init__(self):
         if self.position is None:
@@ -60,6 +71,9 @@ class CommandShip:
     route_index: int = 1
     segment_progress: float = 0.0
     destination_id: Optional[int] = None
+    aggressive_order: bool = False
+    blocked_since: Optional[float] = None
+    wormhole_duration: float = 0.0
 
 
 @dataclass

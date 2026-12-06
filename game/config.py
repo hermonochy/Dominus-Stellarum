@@ -206,16 +206,22 @@ NUCLEAR_SPITE_SYSTEM_THRESHOLD = 3
 NUCLEAR_PRODUCTION_DAMAGE = 0.9
 NUCLEAR_PRODUCTION_TARGET_WEIGHT = 150.0
 NUCLEAR_ESCORT_TARGET_WEIGHT = 1.0
+NUCLEAR_MIN_BENEFIT_RATIO = 1.25
+NUCLEAR_SELF_DAMAGE_WEIGHT = 1.0
+NUCLEAR_COMMAND_TARGET_VALUE = 500.0
+PATH_CACHE_LIMIT = 20000
+COMBAT_STATIC_CACHE_RADIUS = 250.0
+COMBAT_STATIC_CACHE_MAX_NEIGHBORS = 256
 NUCLEAR_DEPOT_CHANCE = 0.03
 NUCLEAR_DEPOT_MIN = 1
 NUCLEAR_DEPOT_MAX = 3
 
 HAPPINESS_MAX = 100.0
 DEFAULT_HAPPINESS = 50.0
-HAPPINESS_PEACETIME_RECOVERY = 0.5
+HAPPINESS_PEACETIME_RECOVERY = 0.1
 CASUALTY_WINDOW = 120.0
 CASUALTY_UNREST_FACTOR = 0.8
-SYSTEM_CAPTURE_HAPPINESS_GAIN = 2.0
+EXPANSION_INSTABILITY = 0.01
 NUKE_LAUNCHER_HAPPINESS_COST = 15.0
 UNREST_TOLERANCE_FLOOR = 0.5
 HAPPINESS_REBELLION_THRESHOLD = 40.0
@@ -270,6 +276,7 @@ DEFAULT_SPEED_INDEX = SIM_SPEEDS.index(1.0)
 
 DIFFICULTY_PRESETS = {
     "Easy": {
+        "WORMHOLE_DIFFICULTY": "Easy",
         "AI_THINK_INTERVAL": 2.0,
         "AI_BOLDNESS_FACTOR": 0.05,
         "AI_MIN_ATTACK_RATIO": 1.8,
@@ -286,6 +293,7 @@ DIFFICULTY_PRESETS = {
         "NUCLEAR_DOMINANCE_RATIO": 10.0,
     },
     "Normal": {
+        "WORMHOLE_DIFFICULTY": "Normal",
         "AI_THINK_INTERVAL": 1.0,
         "AI_BOLDNESS_FACTOR": 0.1,
         "AI_MIN_ATTACK_RATIO": 1.35,
@@ -302,6 +310,7 @@ DIFFICULTY_PRESETS = {
         "NUCLEAR_DOMINANCE_RATIO": 5.0,
     },
     "Hard": {
+        "WORMHOLE_DIFFICULTY": "Hard",
         "AI_THINK_INTERVAL": 0.75,
         "AI_BOLDNESS_FACTOR": 0.18,
         "AI_MIN_ATTACK_RATIO": 1.2,
@@ -318,6 +327,7 @@ DIFFICULTY_PRESETS = {
         "NUCLEAR_DOMINANCE_RATIO": 3,
     },
     "Brutal": {
+        "WORMHOLE_DIFFICULTY": "Brutal",
         "AI_THINK_INTERVAL": 0.5,
         "AI_BOLDNESS_FACTOR": 0.3,
         "AI_MIN_ATTACK_RATIO": 1.1,
@@ -363,3 +373,128 @@ EMPIRE_LORE = {
     "Ember Coalition": "Volcanic-world laborers written off by the Concord as an economic loss — and lucky for it, for while their masters burned, the forgotten inherited the neighborhood. The Coalition raises leaders only to overthrow them, and its soldiers fight gloriously by the battalion. You cannot decapitate what has no permanent head.",
     "Sons of Purity": "Human purists who sealed themselves inside their fortress-district before the starburners fell, and emerged believing the fire had cleansed the galaxy for the faithful. The rimborn Terrans fled the burning with the law; the Sons hid from it in the light. Distant kin to the player — and their most devoted enemy. Fanatical, patient, never yielding consecrated ground.",
 }
+
+DIPLOMACY_INITIAL_MATRIX = (
+    (100, -35, 25, 0, -20, -35, 35, 0, -15, -65),
+    (-35, 100, -30, -20, -25, -40, -25, 0, -35, -45),
+    (25, -30, 100, -15, -30, -40, 35, 15, -10, -45),
+    (0, -20, -15, 100, -15, -25, 0, -15, -20, -50),
+    (-20, -25, -30, -15, 100, -30, -15, 0, -25, -45),
+    (-35, -40, -40, -25, -30, 100, -35, -25, -35, -50),
+    (35, -25, 35, 0, -15, -35, 100, 25, -10, -45),
+    (0, 0, 15, -15, 0, -25, 25, 100, -15, -35),
+    (-15, -35, -10, -20, -25, -35, -10, -15, 100, -40),
+    (-65, -45, -45, -50, -45, -50, -45, -35, -40, 100),
+)
+DIPLOMACY_DEFAULT_RELATION = -20.0
+DIPLOMACY_AGGRESSION_FLOOR = -10.0
+DIPLOMACY_REBEL_PARENT_RELATION = -100.0
+DIPLOMACY_MILITARY_WEIGHT = 1.0
+DIPLOMACY_TERRITORY_WEIGHT = 0.8
+DIPLOMACY_AI_STALEMATE_DELAY = 60.0
+
+ALLIANCE_THRESHOLD = 90.0
+ALLIANCE_RELATION = 98.0
+ALLIANCE_END_RELATION = 35.0
+ALLIANCE_FORM_RATIO = 1.25
+ALLIANCE_FORM_COMBINED_RATIO = 0.60
+ALLIANCE_END_RATIO = 1.05
+ALLIANCE_END_COMBINED_RATIO = 0.48
+ALLIANCE_MILITARY_WEIGHT = 0.65
+ALLIANCE_TERRITORY_WEIGHT = 0.35
+ALLIANCE_MIN_RELATION = -75.0
+ALLIANCE_REQUEST_SCORE = 0.40
+ALLIANCE_ACCEPT_SCORE = 0.38
+ALLIANCE_CHECK_INTERVAL = 2.0
+ALLIANCE_ACCESS_GRACE = 30.0
+ALLIANCE_RETRY_DELAY = 120.0
+ALLIANCE_TARGET_BONUS = 40.0
+ALLIANCE_SCORE_PRESSURE = 0.45
+ALLIANCE_SCORE_TRUST = 0.20
+ALLIANCE_SCORE_OPPOSITION = 0.15
+ALLIANCE_SCORE_PERSONALITY = 0.20
+
+PERSONALITY_ATTRIBUTES = (
+    "aggression", "expansionism", "opportunism", "defensiveness",
+    "risk_tolerance", "diplomatic_tendency", "nuclear_aggression",
+    "military_concentration", "strategic_patience",
+)
+PERSONALITY_PROFILES = {
+    "Terran Empire":        (60, 70, 60, 55, 55, 80, 35, 55, 50),
+    "Crimson Dominion":    (95, 80, 55, 35, 80, 35, 65, 75, 20),
+    "Emerald Empire":      (25, 55, 45, 90, 30, 80, 20, 60, 90),
+    "Hand of the Void":    (40, 20, 80, 65, 45, 40, 75, 85, 85),
+    "Solar Ascendancy":    (65, 85, 60, 60, 40, 60, 55, 70, 75),
+    "Violet Directorate":  (85, 95, 65, 45, 70, 25, 70, 15, 35),
+    "Rose Republic":       (20, 45, 40, 95, 25, 95, 15, 45, 80),
+    "Cyan League":         (45, 60, 95, 40, 35, 85, 30, 30, 65),
+    "Ember Coalition":     (75, 70, 80, 45, 85, 65, 45, 65, 25),
+    "Sons of Purity":      (85, 55, 35, 85, 60, 20, 95, 80, 90),
+}
+PERSONALITY_GENERATED_RANGE = (20, 80)
+PERSONALITY_REBEL_VARIATION = 18
+PERSONALITY_REBEL_BIAS = {"aggression": 8, "opportunism": 8, "strategic_patience": -5}
+PERSONALITY_WEIGHTS = {
+    "attack_threshold": {"aggression": -0.18, "expansionism": -0.12, "strategic_patience": 0.18},
+    "attack_ratio": {"risk_tolerance": -0.20, "aggression": -0.06, "strategic_patience": 0.12},
+    "reserve": {"defensiveness": 0.45, "strategic_patience": 0.20, "aggression": -0.12},
+    "commitment": {"aggression": 0.07, "risk_tolerance": 0.06, "defensiveness": -0.14, "strategic_patience": -0.06},
+    "expansion_budget": {"expansionism": 0.55, "strategic_patience": -0.20},
+    "cooldown": {"aggression": -0.20, "expansionism": -0.20, "strategic_patience": 0.30},
+    "neutral_priority": {"expansionism": 0.65, "diplomatic_tendency": 0.35, "aggression": -0.30},
+    "defense": {"defensiveness": 0.45, "strategic_patience": 0.15},
+    "concentration": {"military_concentration": 0.65, "strategic_patience": 0.20},
+    "massing_surplus": {"strategic_patience": 0.35, "military_concentration": -0.15},
+    "massing_readiness": {"strategic_patience": 0.30, "risk_tolerance": -0.15},
+    "nuclear_chance": {"nuclear_aggression": 0.85},
+    "nuclear_deliberation": {"nuclear_aggression": -0.45, "strategic_patience": 0.20},
+    "war_delay": {"aggression": -0.30, "diplomatic_tendency": 0.50, "strategic_patience": 0.20},
+    "command_protection": {"defensiveness": 0.40, "risk_tolerance": -0.15, "strategic_patience": 0.15},
+}
+PERSONALITY_MIN_ATTACK_RATIO = 1.05
+PERSONALITY_MIN_COMMITMENT = 0.50
+PERSONALITY_MAX_COMMITMENT = 0.95
+PERSONALITY_UNREST_RESERVE = 12.0
+PERSONALITY_UNREST_CAUTION = 0.35
+PERSONALITY_OPPORTUNITY_BONUS = 24.0
+PERSONALITY_NEUTRAL_BONUS = 12.0
+PERSONALITY_WAR_OPPORTUNITY_RATIO = 1.65
+PERSONALITY_WAR_RELATION_COST = 0.8
+PERSONALITY_NUCLEAR_STAGING_PENALTY = 0.55
+
+PERSONALITY_DEFECTION_MEMORY = 120.0
+PERSONALITY_DEFECTION_PRIORITY = 20.0
+PERSONALITY_BORDER_RESERVE_FRACTION = 0.25
+PERSONALITY_HOSTILE_RESERVE_FRACTION = 0.12
+PERSONALITY_MAX_BORDER_RESERVE_FRACTION = 0.45
+PERSONALITY_OPPORTUNISTIC_WAR_AGGRESSION = 65
+PERSONALITY_OPPORTUNISTIC_WAR_DIPLOMACY = 65
+PERSONALITY_OPPORTUNISTIC_WAR_UNREST = 0.4
+PERSONALITY_DEFENSE_FIRST_THRESHOLD = 65
+PERSONALITY_COMMAND_NUCLEAR_PENALTY = 1000.0
+PERSONALITY_MASSING_CHANCE_SCALE = 0.35
+PERSONALITY_FRONT_REINFORCE_BONUS = 120.0
+PERSONALITY_LAST_STAND_POWER_RATIO = 2.0
+PERSONALITY_INBOUND_ENEMY_WEIGHT = 0.5
+
+WORMHOLE_DIFFICULTY = "Normal"
+WORMHOLE_PRESETS = {
+    "Hard": {"interval": (180.0, 360.0), "formation": (14.0, 18.0), "lifetime": (45.0, 70.0), "maximum": 1},
+    "Brutal": {"interval": (75.0, 170.0), "formation": (8.0, 14.0), "lifetime": (22.0, 85.0), "maximum": 2},
+}
+WORMHOLE_MIN_DISTANCE = 300.0
+WORMHOLE_PAIR_ATTEMPTS = 48
+WORMHOLE_TRAVEL_DISTANCE = 80.0
+WORMHOLE_TRAVEL_SPEED = 20.0
+WORMHOLE_CLOSING_WARNING = 10.0
+WORMHOLE_AI_COMMITMENT = 0.72
+WORMHOLE_AI_ISOLATION_RATIO = 0.65
+WORMHOLE_AI_NEIGHBOR_THREAT = 0.35
+WORMHOLE_AI_RETURN_MARGIN = 10.0
+WORMHOLE_AI_THREAT_FRACTION = 0.65
+WORMHOLE_AI_PRODUCTION_BONUS = 16.0
+WORMHOLE_AI_MAX_ATTACKS = 1
+WORMHOLE_ROUTE_RETRY = 2.0
+WORMHOLE_FORMING_COLOR = (168, 125, 255)
+WORMHOLE_ACTIVE_COLOR = (82, 231, 244)
+WORMHOLE_CLOSING_COLOR = (255, 169, 85)

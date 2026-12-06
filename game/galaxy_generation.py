@@ -7,6 +7,7 @@ if __name__ == "__main__" and not __package__:
     __package__ = "game"
 
 import math
+import json
 import random
 import shlex
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ import pygame
 
 from . import config
 from .models import StarSystem
+from .empire_roster import EmpireRoster, EmpireSpec, default_spec
 
 GALAXY_DIRECTORY = Path(__file__).resolve().parent.parent / "galaxies"
 DEFAULT_PRODUCTION = (config.PRODUCTION_MIN + config.PRODUCTION_MAX) / 2
@@ -79,6 +81,46 @@ def segments_overlap(a, b, c, d) -> bool:
             or cd_b == 0 and on_segment(c, d, b))
 
 
+class LaneIndex:
+    def __init__(self, positions, cell_size):
+        self.positions = positions
+        self.cell_size = max(1.0, cell_size)
+        self.buckets = {}
+        self.edges = set()
+        self.overflow = set()
+
+    def _cells(self, first, second):
+        a, b = self.positions[first], self.positions[second]
+        margin = 1e-4
+        if math.hypot(a[0] - b[0], a[1] - b[1]) < margin:
+            return None
+        x0 = math.floor((min(a[0], b[0]) - margin) / self.cell_size)
+        x1 = math.floor((max(a[0], b[0]) + margin) / self.cell_size)
+        y0 = math.floor((min(a[1], b[1]) - margin) / self.cell_size)
+        y1 = math.floor((max(a[1], b[1]) + margin) / self.cell_size)
+        if (x1 - x0 + 1) * (y1 - y0 + 1) > 4096:
+            return None
+        return ((x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+
+    def add(self, edge):
+        self.edges.add(edge)
+        cells = self._cells(*edge)
+        if cells is None:
+            self.overflow.add(edge)
+        else:
+            for cell in cells:
+                self.buckets.setdefault(cell, set()).add(edge)
+
+    def nearby(self, first, second):
+        cells = self._cells(first, second)
+        if cells is None:
+            return self.edges
+        result = self.overflow.copy()
+        for cell in cells:
+            result.update(self.buckets.get(cell, ()))
+        return result
+
+
 @dataclass
 class SystemSpec:
     id: int
@@ -101,7 +143,28 @@ class GalaxyLayout:
     systems: list[SystemSpec] = field(default_factory=list)
     edges: set[tuple[int, int]] = field(default_factory=set)
     starts: dict[int, int] = field(default_factory=dict)
+    roster: EmpireRoster | None = None
+    permanent_wormholes: set[tuple[int, int]] = field(default_factory=set)
+    nuclear_depots: dict[int, int] | None = None
     _name_cache: tuple[tuple[tuple[int, str], ...], dict[int, str]] | None = field(default=None, init=False, repr=False)
+
+    def empire_ids(self):
+        return list(self.roster.empires) if self.roster is not None else list(range(len(config.EMPIRES)))
+
+    def empire_spec(self, eid):
+        return self.roster.empires[eid] if self.roster is not None else default_spec(eid)
+
+    def remove_empire(self, eid):
+        self.roster.remove(eid)
+        self.starts.pop(eid, None)
+
+    def selected_empires(self, count, player):
+        if self.roster is None:
+            return active_empire_indices(count, player)
+        ids = self.empire_ids()
+        if player not in ids:
+            raise ValueError("Choose an empire present in this galaxy")
+        return ids
 
     def validate(self, playable: bool = False, empire_indices: list[int] | None = None) -> None:
         ids = [system.id for system in self.systems]
@@ -118,18 +181,37 @@ class GalaxyLayout:
         for first, second in self.edges:
             if first not in known or second not in known or first == second:
                 raise ValueError(f"Invalid hyperlane {first} - {second}")
+        for a, b in self.permanent_wormholes:
+            if a not in known or b not in known or a >= b or (a, b) in self.edges or (b, a) in self.edges:
+                raise ValueError(f"Invalid permanent wormhole {a} - {b}")
+        if self.nuclear_depots is not None:
+            for sid, count in self.nuclear_depots.items():
+                if sid not in known or type(count) is not int or count <= 0:
+                    raise ValueError("Nuclear depots require a valid system and positive integer stock")
         positions = {system.id: (system.x, system.y) for system in self.systems}
+        lane_index = LaneIndex(positions, config.LANE_BRIDGE_MAX)
+        for edge in self.edges:
+            lane_index.add(edge)
         for first, second in self.edges:
-            if self.lane_crosses(first, second, positions=positions, ignore=(first, second)):
+            if self.lane_crosses(first, second, positions=positions, ignore=(first, second), candidate_edges=lane_index.nearby(first, second)):
                 raise ValueError(f"Hyperlane {first} - {second} overlaps another hyperlane")
+        if self.roster is not None:
+            self.roster.validate()
+        empire_ids = set(self.empire_ids())
         for empire, sid in self.starts.items():
-            if empire not in range(len(config.EMPIRES)) or sid not in known:
+            if empire not in empire_ids or sid not in known:
                 raise ValueError("Empire start points must reference valid empires and systems")
         if len(set(self.starts.values())) != len(self.starts):
             raise ValueError("Each empire must have a different starting system")
         if playable:
             if not self.systems:
                 raise ValueError("A playable galaxy needs at least one system")
+            if self.roster is not None and not empire_ids:
+                raise ValueError("A playable galaxy needs at least one empire")
+            if self.roster is not None and len(empire_ids) > len(self.systems):
+                raise ValueError("Not enough systems for the galaxy's empire roster")
+            if empire_indices is not None and (not set(empire_indices) <= empire_ids):
+                raise ValueError("Unknown empire selected")
             if empire_indices is not None and len(empire_indices) > len(self.systems):
                 raise ValueError("Not enough systems for the selected number of empires")
 
@@ -157,8 +239,32 @@ class GalaxyLayout:
         self.systems = [system for system in self.systems if system.id != system_id]
         self.edges = {edge for edge in self.edges if system_id not in edge}
         self.starts = {empire: sid for empire, sid in self.starts.items() if sid != system_id}
+        self.permanent_wormholes = {edge for edge in self.permanent_wormholes if system_id not in edge}
+        if self.nuclear_depots is not None:
+            self.nuclear_depots.pop(system_id, None)
 
-    def lane_crosses(self, first: int, second: int, positions=None, ignore=None) -> bool:
+    def toggle_wormhole(self, first: int, second: int) -> bool:
+        key = tuple(sorted((first, second)))
+        if key in self.permanent_wormholes:
+            self.permanent_wormholes.remove(key)
+            return False
+        known = {system.id for system in self.systems}
+        if first == second or not set(key) <= known or key in self.edges or key[::-1] in self.edges:
+            raise ValueError("Choose two distinct systems without a direct hyperlane")
+        self.permanent_wormholes.add(key)
+        return True
+
+    def set_depot(self, system_id: int, count: int) -> None:
+        if system_id not in {system.id for system in self.systems} or type(count) is not int or count < 0:
+            raise ValueError("Choose a valid system and a nonnegative whole number")
+        if self.nuclear_depots is None:
+            self.nuclear_depots = {}
+        if count:
+            self.nuclear_depots[system_id] = count
+        else:
+            self.nuclear_depots.pop(system_id, None)
+
+    def lane_crosses(self, first: int, second: int, positions=None, ignore=None, candidate_edges=None) -> bool:
         if positions is None:
             positions = {system.id: (system.x, system.y) for system in self.systems}
         if first not in positions or second not in positions:
@@ -167,7 +273,7 @@ class GalaxyLayout:
         if a == b:
             return True
         ignored = tuple(sorted(ignore)) if ignore is not None else None
-        for one, two in self.edges:
+        for one, two in self.edges if candidate_edges is None else candidate_edges:
             if (one, two) == ignored:
                 continue
             c, d = positions[one], positions[two]
@@ -207,6 +313,8 @@ class GalaxyLayout:
         if edge in self.edges:
             self.edges.remove(edge)
             return False
+        if edge in self.permanent_wormholes:
+            raise ValueError("Remove the permanent wormhole first")
         if self.lane_crosses(first, second):
             raise ValueError("Hyperlane would overlap or cross an existing hyperlane")
         self.edges.add(edge)
@@ -227,33 +335,30 @@ def resolve_empire_starts(layout: GalaxyLayout, empire_indices: list[int]) -> di
     layout.validate(playable=True, empire_indices=empire_indices)
     if len(empire_indices) != len(set(empire_indices)):
         raise ValueError("Empire selection must not contain duplicates")
-    if any(index not in range(len(config.EMPIRES)) for index in empire_indices):
+    if not set(empire_indices) <= set(layout.empire_ids()):
         raise ValueError("Unknown empire selected")
     systems = {system.id: system for system in layout.systems}
     result = {index: layout.starts[index] for index in empire_indices if index in layout.starts}
     occupied = set(result.values())
     center_x = sum(system.x for system in layout.systems) / len(layout.systems)
     center_y = sum(system.y for system in layout.systems) / len(layout.systems)
+    center_distances = {system.id: (system.x - center_x) ** 2 + (system.y - center_y) ** 2 for system in layout.systems}
+    candidates = {sid: system for sid, system in systems.items() if sid not in occupied}
+    separations = {sid: min(((system.x - systems[start].x) ** 2 + (system.y - systems[start].y) ** 2 for start in occupied), default=float("inf")) for sid, system in candidates.items()}
     for empire in empire_indices:
         if empire in result:
             continue
-        candidates = [system for system in layout.systems if system.id not in occupied]
         if not candidates:
             raise ValueError("Not enough unused starting systems")
-
-        def score(system: SystemSpec) -> tuple[float, float, int]:
-            distance_center = (system.x - center_x) ** 2 + (system.y - center_y) ** 2
-            if not occupied:
-                return (distance_center, 0.0, -system.id)
-            separation = min(
-                (system.x - systems[sid].x) ** 2 + (system.y - systems[sid].y) ** 2
-                for sid in occupied
-            )
-            return (separation, distance_center, -system.id)
-
-        selected = max(candidates, key=score)
-        result[empire] = selected.id
-        occupied.add(selected.id)
+        if occupied:
+            selected_id = max(candidates, key=lambda sid: (separations[sid], center_distances[sid], -sid))
+        else:
+            selected_id = max(candidates, key=lambda sid: (center_distances[sid], -sid))
+        selected = candidates.pop(selected_id)
+        result[empire] = selected_id
+        occupied.add(selected_id)
+        for sid, system in candidates.items():
+            separations[sid] = min(separations[sid], (system.x - selected.x) ** 2 + (system.y - selected.y) ** 2)
     return result
 
 
@@ -261,7 +366,15 @@ def save_galaxy(layout: GalaxyLayout, path: str | Path) -> Path:
     layout.validate()
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["galaxy 1", ""]
+    roster = layout.roster if layout.roster is not None else EmpireRoster.defaults(sorted(layout.starts) if layout.starts else range(min(len(config.EMPIRES), len(layout.systems))))
+    lines = ["galaxy 2", "", f"next_empire_id {roster.next_id}"]
+    for spec in roster.empires.values():
+        lines.append("empire " + shlex.quote(json.dumps(spec.snapshot(), ensure_ascii=False, separators=(",", ":"))))
+    for a in roster.empires:
+        for b in roster.empires:
+            if a < b:
+                lines.append(f"relation {a} {b} {roster.relationship(a, b)!r}")
+    lines.append("")
     for system in sorted(layout.systems, key=lambda item: item.id):
         lines.append(f"system {system.id} {system.x:g} {system.y:g}")
         if system.name.strip():
@@ -273,8 +386,14 @@ def save_galaxy(layout: GalaxyLayout, path: str | Path) -> Path:
         lines.append(f"lane {first} {second}")
     if layout.edges:
         lines.append("")
+    for first, second in sorted(layout.permanent_wormholes):
+        lines.append(f"wormhole {first} {second}")
+    if layout.nuclear_depots is not None:
+        lines.append("depots manual")
+        for sid, count in sorted(layout.nuclear_depots.items()):
+            lines.append(f"depot {sid} {count}")
     for empire, sid in sorted(layout.starts.items()):
-        lines.append(f"start {shlex.quote(config.EMPIRES[empire][0])} {sid}")
+        lines.append(f"start {empire} {sid}")
     destination.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     return destination
 
@@ -284,6 +403,8 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
     layout = GalaxyLayout()
     current: SystemSpec | None = None
     seen_header = False
+    version = None
+    pending_relations = {}
     for line_number, raw in enumerate(source.read_text(encoding="utf-8").splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#"):
             continue
@@ -292,8 +413,25 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
             if not parts:
                 continue
             kind, *args = parts
-            if kind == "galaxy" and args == ["1"] and not seen_header:
+            if kind == "galaxy" and args in (["1"], ["2"]) and not seen_header:
                 seen_header = True
+                version = int(args[0])
+            elif kind == "next_empire_id" and version == 2 and len(args) == 1 and layout.roster is None:
+                layout.roster = EmpireRoster(next_id=int(args[0]))
+                current = None
+            elif kind == "empire" and version == 2 and len(args) == 1 and layout.roster is not None:
+                spec = EmpireSpec.restore(json.loads(args[0]))
+                if spec.id in layout.roster.empires:
+                    raise ValueError("Duplicate empire ID")
+                layout.roster.empires[spec.id] = spec
+                current = None
+            elif kind == "relation" and version == 2 and len(args) == 3 and layout.roster is not None:
+                a, b = int(args[0]), int(args[1])
+                pair = tuple(sorted((a, b)))
+                if pair in pending_relations:
+                    raise ValueError("Duplicate diplomatic relationship")
+                pending_relations[pair] = float(args[2])
+                current = None
             elif kind == "empires" and len(args) == 1:
                 int(args[0])
                 current = None
@@ -310,12 +448,29 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
                     raise ValueError("A lane cannot connect a system to itself")
                 layout.edges.add(tuple(sorted((first, second))))
                 current = None
+            elif kind == "wormhole" and version == 2 and len(args) == 2:
+                pair = tuple(sorted(map(int, args)))
+                if pair in layout.permanent_wormholes:
+                    raise ValueError("Duplicate wormhole")
+                layout.permanent_wormholes.add(pair)
+                current = None
+            elif kind == "depots" and version == 2 and args == ["manual"] and layout.nuclear_depots is None:
+                layout.nuclear_depots = {}
+                current = None
+            elif kind == "depot" and version == 2 and len(args) == 2 and layout.nuclear_depots is not None:
+                sid, count = map(int, args)
+                if sid in layout.nuclear_depots:
+                    raise ValueError("Duplicate nuclear depot")
+                layout.nuclear_depots[sid] = count
+                current = None
             elif kind == "start" and len(args) == 2:
-                if args[0].isdigit():
+                if version == 2:
+                    empire = int(args[0])
+                elif args[0].isdigit():
                     empire = int(args[0]) - 1
                 else:
                     empire = next((index for index, entry in enumerate(config.EMPIRES) if entry[0] == args[0]), -1)
-                if empire not in range(len(config.EMPIRES)):
+                if version == 1 and empire not in range(len(config.EMPIRES)):
                     raise ValueError(f"Unknown empire {args[0]}")
                 if empire in layout.starts:
                     raise ValueError(f"Empire {args[0]} has two starts")
@@ -323,10 +478,17 @@ def load_galaxy(path: str | Path) -> GalaxyLayout:
                 current = None
             else:
                 raise ValueError(f"Unknown or malformed directive: {kind}")
-        except (ValueError, IndexError) as exc:
+        except (ValueError, IndexError, KeyError, TypeError) as exc:
             raise ValueError(f"{source.name}:{line_number}: {exc}") from exc
     if not seen_header:
-        raise ValueError("Invalid galaxy file: expected 'galaxy 1'")
+        raise ValueError("Invalid galaxy file: expected 'galaxy 1' or 'galaxy 2'")
+    if version == 2 and layout.roster is None:
+        raise ValueError("Galaxy file is missing its empire roster")
+    if version == 2:
+        for (a, b), value in pending_relations.items():
+            layout.roster.set_relationship(a, b, value)
+    if version == 1:
+        layout.roster = EmpireRoster.defaults(sorted(layout.starts) if layout.starts else range(min(len(config.EMPIRES), len(layout.systems))))
     layout.validate()
     return layout
 
@@ -493,6 +655,9 @@ class GalaxyGenerator:
     def _build_lanes(self, positions: list[pygame.Vector2]) -> None:
         n = len(positions)
         parent = list(range(n))
+        lane_index = LaneIndex([(pos.x, pos.y) for pos in positions], config.LANE_BRIDGE_MAX)
+        for edge in self.edges:
+            lane_index.add(edge)
 
         def find(x: int) -> int:
             while parent[x] != x:
@@ -511,7 +676,7 @@ class GalaxyGenerator:
             pa, pb = positions[a], positions[b]
             first = (pa.x, pa.y)
             second = (pb.x, pb.y)
-            for e1, e2 in self.edges:
+            for e1, e2 in lane_index.nearby(a, b):
                 p, q = positions[e1], positions[e2]
                 if a in (e1, e2) or b in (e1, e2):
                     shared = next(iter(set((a, b)) & set((e1, e2))))
@@ -530,17 +695,29 @@ class GalaxyGenerator:
             if union(a, b):
                 lane = (min(a, b), max(a, b))
                 self.edges.add(lane)
+                lane_index.add(lane)
                 self.neighbors[a].add(b)
                 self.neighbors[b].add(a)
                 return True
             return False
 
         candidates: list[tuple[float, int, int]] = []
-        for i in range(n):
-            for j in range(i + 1, n):
-                distance = positions[i].distance_to(positions[j])
-                if config.EDGE_MIN_LENGTH <= distance <= config.EDGE_MAX_LENGTH:
-                    candidates.append((distance, i, j))
+        cell_size = max(1.0, config.EDGE_MAX_LENGTH)
+        grid = {}
+        cells = []
+        for i, pos in enumerate(positions):
+            cell = (math.floor(pos.x / cell_size), math.floor(pos.y / cell_size))
+            grid.setdefault(cell, []).append(i)
+            cells.append(cell)
+        for i, (x, y) in enumerate(cells):
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for j in grid.get((x + dx, y + dy), ()):
+                        if j <= i:
+                            continue
+                        distance = positions[i].distance_to(positions[j])
+                        if config.EDGE_MIN_LENGTH <= distance <= config.EDGE_MAX_LENGTH:
+                            candidates.append((distance, i, j))
         candidates.sort()
 
         for distance, i, j in candidates:
