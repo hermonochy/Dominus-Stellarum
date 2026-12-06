@@ -100,6 +100,10 @@ You begin with a home system and a fleet. Systems under your control produce shi
 
 Press `Ctrl+S` during a game to open the save prompt. The suggested filename is the next unused `saveN.galaxy` name; you can replace it with a custom name. Save files are written to the `saves` folder in the same human-readable text style as custom galaxy files. To resume a game, select **Load Game** from the main menu and choose a `.galaxy` save file. 
 
+#### Achievements
+
+Open **Achievements** in the main menu (or press `H`) to see all 14 achievements, their requirements, and the dates you unlocked them. New achievements appear in the campaign event log. They persist independently of saved campaigns, so restarting or deleting a campaign does not erase an achievement.
+
 #### Fleet orders
 
 1. **Select a system:** Left-click one of your systems.

@@ -13,6 +13,7 @@ from .combat import fire_at_target, gun_range, resolve_fleet_arrival
 from .command import CommandDirector
 from .diplomacy import Diplomacy
 from .alliance import AllianceDirector
+from .achievements import CampaignAchievements
 from .wormholes import WormholeDirector
 from .personality import Preferences, profile_for
 from .models import CombatImpact, CombatShot, Empire, Explosion, Fleet, StarSystem
@@ -73,6 +74,7 @@ class Galaxy:
         self.generate()
 
     def generate(self) -> None:
+        self.achievements = None
         self.systems.clear()
         self.empires.clear()
         self.fleets.clear()
@@ -129,6 +131,8 @@ class Galaxy:
         for system in self.systems:
             if system.owner_id is not None:
                 self.colonization_origin.setdefault(system.owner_id, set()).add(system.id)
+
+        self.achievements = CampaignAchievements(self)
 
     def _install_layout(self, layout: GalaxyLayout) -> None:
         ordered = sorted(layout.systems, key=lambda item: item.id)
@@ -187,12 +191,12 @@ class Galaxy:
                 director.advance(self.sim_time)
             boundary = min(end, director.next_event)
             step = boundary - self.sim_time
-            self._update_step(step, visual_dt * step / dt)
+            self._update_step(step, visual_dt * step / dt, achievement_final=boundary == end)
             self.sim_time = boundary
             if director.next_event <= boundary:
                 director.advance(boundary)
 
-    def _update_step(self, dt: float, visual_dt: float) -> None:
+    def _update_step(self, dt: float, visual_dt: float, achievement_final=True) -> None:
         self._ship_count_cache = None
         self.sim_time += dt
         if self.nuclear_cooldown > 0.0:
@@ -229,6 +233,8 @@ class Galaxy:
         self._prune_colonization_history()
         self._produce_ships(dt)
         self.diplomacy.begin()
+        if self.achievements.track_military and not self.achievements.had_military:
+            self.achievements.observe_military(self.diplomacy.totals["military"].get(self.achievements.player, 0.0))
         forces_before = self._snapshot_forces()
         self._update_fleets(dt)
         self._combat_tick_accum += dt
@@ -247,7 +253,7 @@ class Galaxy:
         self._update_empire_status()
         self.diplomacy.flush()
         self.command.update(dt)
-        self._update_empire_status()
+        self._update_empire_status(achievement_step=True, achievement_final=achievement_final)
         self.diplomacy.end()
         self.alliances.validate()
         self._ship_count_cache = None
@@ -287,6 +293,8 @@ class Galaxy:
             empire.missiles_remaining += count
             system.hidden_nukes = 0
             if empire.is_player:
+                if self.achievements is not None:
+                    self.achievements.award("depot")
                 self.pending_messages.append(f"Depot discovered at {system.name}: +{count} nuclear missiles!")
 
     def _empire_production_efficiency(self, owned_count: int, total_systems: int) -> float:
@@ -970,6 +978,8 @@ class Galaxy:
             else:
                 fleet.position = next_system.pos
                 if fleet.wormhole_duration:
+                    if not fleet.is_missile and fleet.owner_id == config.PLAYER_ID:
+                        self.achievements.award("wormhole")
                     fleet.wormhole_duration = 0.0
                     if not fleet.is_missile and next_system.owner_id not in (None, fleet.owner_id) and not self.diplomacy.hostile(fleet.owner_id, next_system.owner_id):
                         if fleet.aggressive_order:
@@ -1494,16 +1504,44 @@ class Galaxy:
                 f"{len(defector_list)} systems in the {spark.name} sector have risen in revolt! The {rebel.name} declares independence."
             )
 
-    def _update_empire_status(self) -> None:
+    def _update_empire_status(self, achievement_step=False, achievement_final=True) -> None:
         owners: set[int] = set()
-        for system in self.systems:
+        tracker = self.achievements if achievement_step else None
+        systems = self.systems
+        fleets = self.fleets
+        if tracker is not None and tracker.track_military:
+            player = tracker.player
+            ships = self.empires[player].escorts
+            threshold = config.ACHIEVEMENT_LOW_SHIPS
+            systems = iter(systems)
+            fleets = iter(fleets)
+            if ships <= threshold:
+                for system in systems:
+                    owner = system.owner_id
+                    if owner is not None:
+                        owners.add(owner)
+                        if owner == player:
+                            ships += system.ships
+                            if ships > threshold:
+                                break
+            if ships <= threshold:
+                for fleet in fleets:
+                    owners.add(fleet.owner_id)
+                    if fleet.owner_id == player and not fleet.is_missile:
+                        ships += fleet.ships
+                        if ships > threshold:
+                            break
+            tracker.observe_military(ships)
+        for system in systems:
             if system.owner_id is not None:
                 owners.add(system.owner_id)
-        for fleet in self.fleets:
+        for fleet in fleets:
             owners.add(fleet.owner_id)
         owners.update(self.command.ships)
         for empire in self.empires:
             empire.alive = empire.id in owners
+        if tracker is not None and achievement_final:
+            tracker.finish_step(owners)
 
     def system_at(self, position: tuple[int, int], radius: float = 18) -> Optional[StarSystem]:
         point = pygame.Vector2(position)

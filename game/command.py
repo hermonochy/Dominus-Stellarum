@@ -179,6 +179,7 @@ class CommandDirector:
         recipient = self.galaxy.empires[system.owner_id]
         recipient.missiles_remaining += count
         if recipient.is_player:
+            self.galaxy.achievements.award("arsenal")
             self.galaxy.pending_messages.append(f"Captured nuclear arsenal at {system.name}: +{count} missiles!")
         elif empire.is_player:
             self.galaxy.pending_messages.append(f"Your nuclear arsenal at {system.name} was inherited by the {recipient.name}.")
@@ -197,6 +198,11 @@ class CommandDirector:
         if ship is None:
             return
         empire = self.galaxy.empires[empire_id]
+        if attacker == config.PLAYER_ID and empire_id != attacker:
+            if reason == "lost when its capital was captured":
+                self.galaxy.achievements.award("capital_capture")
+            elif reason in ("shot down while in transit", "destroyed by a nuclear strike"):
+                self.galaxy.achievements.award("capital_destroyed")
         if system_id is None:
             system_id = ship.system_id
         if system_id is not None:

@@ -2,6 +2,7 @@ import pygame
 
 from . import config
 from . import ui
+from .achievements import AchievementStore
 from .ai import AIController
 from .galaxy import Galaxy
 from .menu import MainMenu
@@ -37,7 +38,8 @@ class GameApp:
         )
 
         self.clock = pygame.time.Clock()
-        self.menu = MainMenu()
+        self.achievement_store = AchievementStore()
+        self.menu = MainMenu(self.achievement_store)
         self.in_menu = True
         self.galaxy = None
         self.active_layout = None
@@ -105,6 +107,10 @@ class GameApp:
                 self.ai.update(simulation_dt)
             self._drain_pending_messages()
             self._drain_alliance_notices()
+            if self.achievement_store.dirty and not self.achievement_store.error:
+                self.achievement_store.flush()
+                if self.achievement_store.error:
+                    self.player._set_message(self.achievement_store.error)
 
             self.renderer.screen = self.screen
             self.renderer.draw(self.galaxy, self.player, self.paused, self.speed, self.camera, dt)
@@ -113,6 +119,7 @@ class GameApp:
                 self._draw_save_dialog()
             pygame.display.flip()
 
+        self.achievement_store.flush()
         pygame.quit()
 
     def _draw_alliance_notifications(self, dt):
@@ -294,6 +301,7 @@ class GameApp:
                 self.player._set_message(message)
 
     def _open_menu(self):
+        self.achievement_store.flush()
         self.in_menu = True
         self.paused = False
         self.renderer.popup.close()
@@ -681,6 +689,7 @@ class GameApp:
         self.renderer.popup.close()
         self.renderer.empire_scroll = 0
         self.galaxy = galaxy if galaxy is not None else Galaxy(layout=self.active_layout)
+        self.galaxy.achievements.attach(self.achievement_store)
         if self.player is None:
             self.player = PlayerController(self.galaxy)
         else:

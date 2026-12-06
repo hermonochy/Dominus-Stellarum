@@ -3,6 +3,7 @@ import random
 import pygame
 
 from . import config
+from .achievements import ACHIEVEMENTS, AchievementStore
 from .galaxy_generation import GALAXY_DIRECTORY, load_galaxy
 from .empire_roster import EmpireRoster
 from .savegame import delete_save_file, list_save_files, rename_save_file
@@ -179,7 +180,12 @@ HELP_CONTENT = [
 ]
 
 class MainMenu:
-    def __init__(self):
+    def __init__(self, achievement_store=None):
+        self.achievement_store = achievement_store if achievement_store is not None else AchievementStore()
+        self._achievements_rect = None
+        self._achievement_cards = None
+        self._achievement_cards_key = None
+        self._achievement_viewport = None
         self.galaxy_setting = _GalaxySetting()
         self.empire_setting = _EmpireSetting()
         self.difficulty_setting = _DifficultySetting()
@@ -563,6 +569,24 @@ class MainMenu:
         screen.blit(label, label.get_rect(center=self.empire_picker_close.center))
 
     def handle_event(self, event: pygame.event.Event) -> None:
+        if self.page == "achievements":
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self._back_rect and self._back_rect.collidepoint(event.pos):
+                self.go_back()
+            elif event.type == pygame.MOUSEWHEEL:
+                self.scroll -= event.y * 72
+            elif event.type == pygame.KEYDOWN:
+                if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
+                    self.go_back()
+                elif event.key in (pygame.K_UP, pygame.K_w):
+                    self.scroll -= 72
+                elif event.key in (pygame.K_DOWN, pygame.K_s):
+                    self.scroll += 72
+                elif event.key == pygame.K_PAGEUP:
+                    self.scroll -= 400
+                elif event.key == pygame.K_PAGEDOWN:
+                    self.scroll += 400
+            self.scroll = max(0, self.scroll)
+            return
         if self.page == "controls":
             self._handle_controls_event(event)
             return
@@ -587,6 +611,9 @@ class MainMenu:
                 self.refresh_galaxy_roster()
             elif event.key == pygame.K_l:
                 self.open_saves()
+            elif event.key == pygame.K_h:
+                self.page = "achievements"
+                self.scroll = 0
             elif event.key == pygame.K_SPACE and self.settings[self.selected] is self.empire_setting:
                 self._open_empire_picker()
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
@@ -598,6 +625,10 @@ class MainMenu:
                 return
             if self._load_rect and self._load_rect.collidepoint(event.pos):
                 self.open_saves()
+                return
+            if self._achievements_rect and self._achievements_rect.collidepoint(event.pos):
+                self.page = "achievements"
+                self.scroll = 0
                 return
             if self._controls_rect and self._controls_rect.collidepoint(event.pos):
                 self.page = "controls"
@@ -718,7 +749,9 @@ class MainMenu:
     def draw(self) -> None:
         screen = pygame.display.get_surface()
         self._draw_backdrop(screen)
-        if self.page == "controls":
+        if self.page == "achievements":
+            self._draw_achievements_page(screen)
+        elif self.page == "controls":
             self._draw_controls_page(screen)
         elif self.page == "saves":
             self._draw_saves_page(screen)
@@ -831,25 +864,19 @@ class MainMenu:
             button_surface = label_font.render(label, True, config.TEXT)
             screen.blit(button_surface, button_surface.get_rect(center=rect.center))
 
-        self._controls_rect = pygame.Rect(0, 0, 280, 46)
-        self._controls_rect.center = (sw // 2, int(sh * 0.885))
-        controls_hovered = self._controls_rect.collidepoint(mouse)
-        pygame.draw.rect(screen, (0, 0, 0), self._controls_rect.move(0, 3), border_radius=10)
-        pygame.draw.rect(
-            screen,
-            config.PANEL_LIGHT if controls_hovered else config.PANEL,
-            self._controls_rect,
-            border_radius=10,
-        )
-        pygame.draw.rect(
-            screen,
-            config.LANE_HIGHLIGHT if controls_hovered else config.LANE_COLOR,
-            self._controls_rect,
-            2,
-            border_radius=10,
-        )
-        controls_surface = label_font.render("CONTROLS & HELP", True, config.TEXT)
-        screen.blit(controls_surface, controls_surface.get_rect(center=self._controls_rect.center))
+        secondary_width = min(250, (sw - 72) // 2)
+        self._controls_rect = pygame.Rect(0, 0, secondary_width, 46)
+        self._controls_rect.center = (sw // 2 - secondary_width // 2 - 10, int(sh * 0.885))
+        self._achievements_rect = pygame.Rect(0, 0, secondary_width, 46)
+        self._achievements_rect.center = (sw // 2 + secondary_width // 2 + 10, int(sh * 0.885))
+        for rect, label in ((self._controls_rect, "CONTROLS & HELP"), (self._achievements_rect, "ACHIEVEMENTS")):
+            hovered = rect.collidepoint(mouse)
+            pygame.draw.rect(screen, (0, 0, 0), rect.move(0, 3), border_radius=10)
+            pygame.draw.rect(screen, config.PANEL_LIGHT if hovered else config.PANEL, rect, border_radius=10)
+            pygame.draw.rect(screen, config.LANE_HIGHLIGHT if hovered else config.LANE_COLOR, rect, 2, border_radius=10)
+            font = pygame.font.Font(None, min(32, max(18, int(rect.width / 8))))
+            surface = font.render(label, True, config.TEXT)
+            screen.blit(surface, surface.get_rect(center=rect.center))
 
         if self.error_message or self._roster_error:
             error = small_font.render((self.error_message or self._roster_error)[:100], True, (240, 115, 115))
@@ -858,9 +885,72 @@ class MainMenu:
             note = small_font.render("Custom maps use their saved roster. Click Your empire to choose.", True, config.MUTED_TEXT)
             screen.blit(note, note.get_rect(center=(sw // 2, int(sh * 0.955))))
 
-        hints = "Up/Down: choose   Left/Right: adjust   Enter: start   L: load game   ESC: quit"
+        hints = "Up/Down: choose   Left/Right: adjust   Enter: start   L: load game   H: achievements   ESC: quit"
         hint_surface = small_font.render(hints, True, config.MUTED_TEXT)
         screen.blit(hint_surface, hint_surface.get_rect(midbottom=(sw // 2, sh - 24)))
+
+    def _draw_achievements_page(self, screen):
+        sw, sh = screen.get_size()
+        width = min(850, sw - 48)
+        left = (sw - width) // 2
+        title_font = pygame.font.Font(None, 48)
+        small_font = pygame.font.Font(None, 24)
+        unlocked = self.achievement_store.unlocked
+        earned = sum(key in unlocked for key in ACHIEVEMENTS)
+        title = title_font.render("ACHIEVEMENTS", True, config.TEXT)
+        screen.blit(title, title.get_rect(center=(sw // 2, 42)))
+        summary = small_font.render(f"{earned} / {len(ACHIEVEMENTS)} unlocked", True, config.MUTED_TEXT)
+        screen.blit(summary, summary.get_rect(center=(sw // 2, 80)))
+        bar = pygame.Rect(left, 100, width, 6)
+        pygame.draw.rect(screen, config.LANE_COLOR, bar, border_radius=3)
+        if earned:
+            pygame.draw.rect(screen, (120, 210, 158), (bar.x, bar.y, int(width * earned / len(ACHIEVEMENTS)), bar.h), border_radius=3)
+        viewport = pygame.Rect(left, 122, width, max(1, sh - 198))
+        self._achievement_viewport = viewport
+        cache_key = (width, tuple(unlocked.items()))
+        if self._achievement_cards_key != cache_key:
+            cards = []
+            title_face = pygame.font.Font(None, 31)
+            detail_face = pygame.font.Font(None, 24)
+            for key, (name, description) in ACHIEVEMENTS.items():
+                achieved = key in unlocked
+                lines = self._wrap_text(detail_face, description, width - 46)
+                height = 76 + 22 * len(lines)
+                card = pygame.Surface((width - 10, height)).convert()
+                card.fill(config.PANEL_LIGHT if achieved else config.PANEL)
+                accent = (120, 210, 158) if achieved else config.MUTED_TEXT
+                pygame.draw.rect(card, accent if achieved else config.LANE_COLOR, card.get_rect(), 1, border_radius=3)
+                pygame.draw.rect(card, accent, (0, 0, 4, height))
+                card.blit(title_face.render(name, True, config.TEXT), (16, 10))
+                for index, line in enumerate(lines):
+                    card.blit(detail_face.render(line, True, config.MUTED_TEXT), (16, 43 + 22 * index))
+                status = f"UNLOCKED  |  {unlocked[key][:10]}" if achieved else "LOCKED"
+                card.blit(detail_face.render(status, True, accent), (16, height - 26))
+                cards.append(card)
+            self._achievement_cards = cards
+            self._achievement_cards_key = cache_key
+        total_height = sum(card.get_height() + 8 for card in self._achievement_cards)
+        maximum = max(0, total_height - viewport.height)
+        self.scroll = max(0, min(maximum, self.scroll))
+        previous_clip = screen.get_clip()
+        screen.set_clip(viewport)
+        y = viewport.y - self.scroll
+        for card in self._achievement_cards:
+            if y + card.get_height() > viewport.top and y < viewport.bottom:
+                screen.blit(card, (left, y))
+            y += card.get_height() + 8
+        screen.set_clip(previous_clip)
+        if maximum:
+            thumb_height = max(20, int(viewport.height * viewport.height / total_height))
+            thumb_y = viewport.y + int((viewport.height - thumb_height) * self.scroll / maximum)
+            pygame.draw.rect(screen, config.LANE_HIGHLIGHT, (viewport.right - 5, thumb_y, 5, thumb_height), border_radius=2)
+        self._back_rect = pygame.Rect(left, sh - 58, 150, 42)
+        self._draw_dialog_button(screen, self._back_rect, "BACK", small_font)
+        hint = "Scroll to explore  |  Esc to return"
+        if self.achievement_store.error:
+            hint = "Achievement file unavailable; see event log or check permissions."
+        text = small_font.render(hint, True, config.MUTED_TEXT)
+        screen.blit(text, text.get_rect(midright=(sw - left, sh - 37)))
 
     def _draw_saves_page(self, screen: pygame.Surface) -> None:
         sw = screen.get_width()

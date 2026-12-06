@@ -547,7 +547,10 @@ class Renderer:
                         line = candidate
                 if line:
                     lines.append(line)
-                color = (255, 145, 145) if any(word in message.lower() for word in ("refused", "nuclear launch", "nuclear missile inbound")) else config.TEXT
+                if message.startswith("Achievement unlocked:"):
+                    color = (255, 220, 125)
+                else:
+                    color = (255, 145, 145) if any(word in message.lower() for word in ("refused", "nuclear launch", "nuclear missile inbound")) else config.TEXT
                 for line in reversed(lines):
                     y -= font.get_height()
                     if y < 27:

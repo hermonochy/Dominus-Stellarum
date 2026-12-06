@@ -172,6 +172,9 @@ class Diplomacy:
             return
         self.damage("territory", attacker, victim, count)
         self._gain("territory", attacker, count)
+        tracker = getattr(self.galaxy, "achievements", None)
+        if tracker is not None:
+            tracker.territory_changed(attacker, victim, count)
         alliances = getattr(self.galaxy, "alliances", None)
         if alliances is not None:
             alliances.mark_territory_changed()

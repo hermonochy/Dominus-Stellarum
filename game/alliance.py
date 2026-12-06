@@ -262,6 +262,8 @@ class AllianceDirector:
             self.notify((a, b, enemy), message)
             return False, message
         self._register(pair, enemy)
+        if config.PLAYER_ID in pair:
+            self.galaxy.achievements.award("alliance")
         self.diplomacy.set_relationship(a, b, min(100.0, max(config.ALLIANCE_THRESHOLD + 0.01, config.ALLIANCE_RELATION)))
         message = f"{self.name(a)} and {self.name(b)} allied against {self.name(enemy)}."
         self.notify((a, b, enemy), message)

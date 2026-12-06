@@ -9,6 +9,7 @@ import pygame
 
 from . import config
 from .galaxy import Galaxy
+from .achievements import CampaignAchievements
 from .empire_roster import EmpireRoster
 from .galaxy_generation import GalaxyLayout, SystemSpec
 from .models import CombatImpact, Empire, Explosion, Fleet, StarSystem, CommandShip
@@ -176,6 +177,7 @@ def save_game(
 
     galaxy_state = {
         "empire_count": galaxy.empire_count,
+        "achievement_progress": galaxy.achievements.snapshot(),
         "diplomacy": galaxy.diplomacy.snapshot(),
         "alliances": galaxy.alliances.snapshot(),
         "wormholes": galaxy.wormholes.snapshot(),
@@ -575,6 +577,8 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     config.PLAYER_ID = player_id
     galaxy.alliances.restore(state.get("alliances"))
     galaxy.wormholes.restore(state.get("wormholes"))
+    progress = state.get("achievement_progress")
+    galaxy.achievements = CampaignAchievements(galaxy, progress, legacy=progress is None)
     return galaxy
 
 
