@@ -533,9 +533,10 @@ class Renderer:
             pygame.draw.rect(panel, (100, 145, 165, 130), panel.get_rect(), 1, border_radius=5)
             title = self.small_font.render("EVENT LOG  /  scroll to review", True, config.TEXT)
             panel.blit(title, (9, 5))
-            font = self.tiny_font
             y = height - 8
             for message in reversed(player.message_history[max(0, end - 30):end]):
+                achievement = message.startswith("Achievement unlocked:")
+                font = self.small_font if achievement else self.tiny_font
                 lines = []
                 line = ""
                 for word in message.split():
@@ -547,8 +548,8 @@ class Renderer:
                         line = candidate
                 if line:
                     lines.append(line)
-                if message.startswith("Achievement unlocked:"):
-                    color = (255, 220, 125)
+                if achievement:
+                    color = (255, 221, 110)
                 else:
                     color = (255, 145, 145) if any(word in message.lower() for word in ("refused", "nuclear launch", "nuclear missile inbound")) else config.TEXT
                 for line in reversed(lines):
@@ -556,7 +557,10 @@ class Renderer:
                     if y < 27:
                         y = 0
                         break
-                    panel.blit(font.render(line, True, color), (10, y))
+                    if achievement:
+                        pygame.draw.rect(panel, (85, 62, 22, 215), (5, y, width - 10, font.get_height()))
+                        pygame.draw.rect(panel, color, (5, y, 3, font.get_height()))
+                    panel.blit(font.render(line, True, color), (12 if achievement else 10, y))
                 y -= 5
                 if y < 27:
                     break

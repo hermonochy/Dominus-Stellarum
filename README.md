@@ -102,7 +102,7 @@ Press `Ctrl+S` during a game to open the save prompt. The suggested filename is 
 
 #### Achievements
 
-Open **Achievements** in the main menu (or press `H`) to see all 14 achievements, their requirements, and the dates you unlocked them. New achievements appear in the campaign event log. They persist independently of saved campaigns, so restarting or deleting a campaign does not erase an achievement.
+Open **Achievements** in the main menu (or press `H`) to see all 16 achievements, their requirements, and the dates you unlocked them. New achievements appear in the campaign event log. They persist independently of saved campaigns, so restarting or deleting a campaign does not erase an achievement.
 
 #### Fleet orders
 

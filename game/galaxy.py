@@ -75,6 +75,7 @@ class Galaxy:
 
     def generate(self) -> None:
         self.achievements = None
+        self._manual_depot_captures = set()
         self.systems.clear()
         self.empires.clear()
         self.fleets.clear()
@@ -286,14 +287,14 @@ class Galaxy:
             starting_happiness / config.DEFAULT_HAPPINESS,
         )
 
-    def _claim_depots(self, system: StarSystem, empire_id: int) -> None:
+    def _claim_depots(self, system: StarSystem, empire_id: int, manual: bool = False) -> None:
         if system.hidden_nukes > 0:
             empire = self.empires[empire_id]
             count = system.hidden_nukes
             empire.missiles_remaining += count
             system.hidden_nukes = 0
             if empire.is_player:
-                if self.achievements is not None:
+                if self.achievements is not None and manual:
                     self.achievements.award("depot")
                 self.pending_messages.append(f"Depot discovered at {system.name}: +{count} nuclear missiles!")
 
@@ -584,8 +585,8 @@ class Galaxy:
         if production_damage > 0.0:
             node.production *= (1.0 - production_damage)
 
-    def _detonate(self, system: StarSystem, attacker: int) -> None:
-        self.command.on_nuclear_blast(system.pos, config.NUCLEAR_EFFECT_RADIUS, attacker)
+    def _detonate(self, system: StarSystem, attacker: int, manual: bool = False) -> None:
+        self.command.on_nuclear_blast(system.pos, config.NUCLEAR_EFFECT_RADIUS, attacker, manual=manual)
         affected = [system]
         affected.extend(other for other in self._nearby_systems(system.pos, config.NUCLEAR_EFFECT_RADIUS)
                         if other.id != system.id and other.pos.distance_to(system.pos) < config.NUCLEAR_EFFECT_RADIUS)
@@ -851,7 +852,8 @@ class Galaxy:
             self.command.on_system_captured(system, previous)
             empire = self.empires[system.owner_id]
             empire.happiness = min(config.HAPPINESS_MAX, empire.happiness + config.EXPANSION_INSTABILITY)
-            self._claim_depots(system, system.owner_id)
+            self._claim_depots(system, system.owner_id, manual=system.id in self._manual_depot_captures)
+        self._manual_depot_captures.clear()
         self._prev_owners = {system.id: system.owner_id for system in self.systems}
 
     def route_exists(self, route):
@@ -978,7 +980,7 @@ class Galaxy:
             else:
                 fleet.position = next_system.pos
                 if fleet.wormhole_duration:
-                    if not fleet.is_missile and fleet.owner_id == config.PLAYER_ID:
+                    if not fleet.is_missile and fleet.owner_id == config.PLAYER_ID and fleet.aggressive_order:
                         self.achievements.award("wormhole")
                     fleet.wormhole_duration = 0.0
                     if not fleet.is_missile and next_system.owner_id not in (None, fleet.owner_id) and not self.diplomacy.hostile(fleet.owner_id, next_system.owner_id):
@@ -1020,7 +1022,8 @@ class Galaxy:
                         self.diplomacy.military_loss(old_owner, fleet.owner_id, fleet_before - fleet.ships)
                         if next_system.owner_id != old_owner:
                             self.diplomacy.conquest(fleet.owner_id, old_owner)
-                            self.command.on_system_captured(next_system, old_owner)
+                            self._record_capture_achievement_source(next_system, fleet)
+                            self.command.on_system_captured(next_system, old_owner, manual=fleet.aggressive_order)
             if fleet.is_missile or fleet.ships > config.COMBAT_MIN_SHIPS:
                 surviving_fleets.append(fleet)
         self.fleets = surviving_fleets
@@ -1044,14 +1047,21 @@ class Galaxy:
                     self.diplomacy.military_loss(fleet.owner_id, old_owner, defenders)
                     self.diplomacy.military_loss(old_owner, fleet.owner_id, max(0.0, attackers - target.ships))
                     self.diplomacy.conquest(fleet.owner_id, old_owner)
-                    self.command.on_system_captured(target, old_owner)
+                    self._record_capture_achievement_source(target, fleet)
+                    self.command.on_system_captured(target, old_owner, manual=fleet.aggressive_order)
                 else:
                     self.diplomacy.military_loss(fleet.owner_id, old_owner, defenders - target.ships)
                     self.diplomacy.military_loss(old_owner, fleet.owner_id, attackers)
         for fleet in detonations:
             target = self.systems[fleet.target_id]
-            self._detonate(target, fleet.owner_id)
+            self._detonate(target, fleet.owner_id, manual=fleet.aggressive_order)
         self._merge_fleets()
+
+    def _record_capture_achievement_source(self, system, fleet):
+        if system.hidden_nukes and fleet.owner_id == config.PLAYER_ID and fleet.aggressive_order:
+            self._manual_depot_captures.add(system.id)
+        else:
+            self._manual_depot_captures.discard(system.id)
 
     def _merge_fleets(self) -> None:
         if len(self.fleets) < config.FLEET_MERGE_THRESHOLD:

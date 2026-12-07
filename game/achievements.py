@@ -23,6 +23,8 @@ ACHIEVEMENTS = {
     "depot": ("Buried Power", "Claim a nuclear depot during a campaign."),
     "wormhole": ("Beyond the Frontline", "Complete a military fleet crossing through a wormhole."),
     "capital_destroyed": ("Decapitation", "Destroy an enemy flagship in combat or with a nuclear strike."),
+    "martyr": ("Martyr", "Your former empire wins after your permanent death."),
+    "completionist": ("Completionist", "Unlock every other achievement."),
 }
 
 
@@ -53,6 +55,11 @@ class AchievementStore:
         except (OSError, ValueError) as exc:
             self.read_failed = True
             self.error = f"Could not read achievements: {exc}"
+
+    def complete_if_ready(self):
+        if "completionist" not in self.unlocked and all(key in self.unlocked for key in ACHIEVEMENTS if key != "completionist"):
+            return self.unlock("completionist")
+        return False
 
     def unlock(self, key):
         if key not in ACHIEVEMENTS or key in self.unlocked:
@@ -104,13 +111,15 @@ class CampaignAchievements:
         self.one_system = False
         self.homeless = False
         self.dominant_enemy = any(owner != self.player and count > self.total * config.ACHIEVEMENT_ENEMY_SHARE for owner, count in self.counts.items())
-        self.ended = len(galaxy._active_empire_indices) < 2 or galaxy.player_succession_complete or (legacy and galaxy.winner() is not None)
+        self.ended = len(galaxy._active_empire_indices) < 2 or (legacy and galaxy.winner() is not None)
         if state:
             self.peak_territory = max(self.peak_territory, int(state.get("peak_territory", 0)))
             for name in ("had_military", "low_military", "one_system", "homeless", "dominant_enemy", "ended"):
                 setattr(self, name, getattr(self, name) or bool(state.get(name, False)))
             self.difficulty = state.get("difficulty", self.difficulty)
-        self.track_military = not self.ended and not self.low_military
+            if galaxy.player_succession_complete and galaxy.empires[self.player].alive and galaxy.winner() is None:
+                self.ended = False
+        self.track_military = not self.ended and not self.low_military and not galaxy.player_succession_complete
 
     def attach(self, store):
         self.store = store
@@ -120,13 +129,15 @@ class CampaignAchievements:
         return {name: getattr(self, name) for name in ("difficulty", "peak_territory", "had_military", "low_military", "one_system", "homeless", "dominant_enemy", "ended")}
 
     def award(self, key):
-        if self.ended or self.galaxy.player_succession_complete or self.store is None:
+        if self.ended or (self.galaxy.player_succession_complete and key != "martyr") or self.store is None:
             return
         if self.store.unlock(key):
             self.galaxy.pending_messages.append(f"Achievement unlocked: {ACHIEVEMENTS[key][0]}!")
+            if self.store.complete_if_ready():
+                self.galaxy.pending_messages.append(f"Achievement unlocked: {ACHIEVEMENTS['completionist'][0]}!")
 
     def territory_changed(self, attacker, victim, count):
-        if self.ended:
+        if self.ended or self.galaxy.player_succession_complete:
             return
         if victim is not None:
             self.counts[victim] = max(0, self.counts.get(victim, 0) - count)
@@ -157,8 +168,13 @@ class CampaignAchievements:
     def finish_step(self, owners):
         if self.ended:
             return
-        if self.galaxy.player_succession_complete or self.player not in owners:
+        if self.player not in owners:
             self.ended = True
+        elif self.galaxy.player_succession_complete:
+            self.track_military = False
+            if len(owners) == 1:
+                self.award("martyr")
+                self.ended = True
         elif len(owners) == 1 and self.galaxy.empires[self.player].command_lockout <= 0.0:
             self.award("first_victory")
             if self.difficulty in ("Hard", "Brutal"):

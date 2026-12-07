@@ -156,18 +156,18 @@ class CommandDirector:
         ship.destination_id = target_id
         return True
 
-    def on_system_captured(self, system: StarSystem, previous_owner: int | None) -> None:
+    def on_system_captured(self, system: StarSystem, previous_owner: int | None, manual: bool = False) -> None:
         if previous_owner is None or previous_owner == system.owner_id:
             return
         ship = self.get(previous_owner)
         if ship is not None and ship.system_id == system.id:
-            self.lose(previous_owner, "lost when its capital was captured", system.owner_id, system_id=system.id)
+            self.lose(previous_owner, "lost when its capital was captured", system.owner_id, system_id=system.id, manual=manual)
         elif ship is None:
             empire = self.galaxy.empires[previous_owner]
             if empire.missiles_remaining > 0 and not any(node.owner_id == previous_owner for node in self.galaxy.systems):
-                self._transfer_arsenal(empire, system)
+                self._transfer_arsenal(empire, system, manual=manual)
 
-    def _transfer_arsenal(self, empire: Empire, system: StarSystem, count: int | None = None) -> None:
+    def _transfer_arsenal(self, empire: Empire, system: StarSystem, count: int | None = None, manual: bool = False) -> None:
         if count is None:
             count = empire.missiles_remaining
         if count <= 0 or system.owner_id == empire.id:
@@ -179,7 +179,8 @@ class CommandDirector:
         recipient = self.galaxy.empires[system.owner_id]
         recipient.missiles_remaining += count
         if recipient.is_player:
-            self.galaxy.achievements.award("arsenal")
+            if manual:
+                self.galaxy.achievements.award("arsenal")
             self.galaxy.pending_messages.append(f"Captured nuclear arsenal at {system.name}: +{count} missiles!")
         elif empire.is_player:
             self.galaxy.pending_messages.append(f"Your nuclear arsenal at {system.name} was inherited by the {recipient.name}.")
@@ -193,12 +194,13 @@ class CommandDirector:
         system_id: int | None = None,
         position: pygame.Vector2 | None = None,
         arsenal_count: int | None = None,
+        manual: bool = False,
     ) -> None:
         ship = self.ships.pop(empire_id, None)
         if ship is None:
             return
         empire = self.galaxy.empires[empire_id]
-        if attacker == config.PLAYER_ID and empire_id != attacker:
+        if manual and attacker == config.PLAYER_ID and empire_id != attacker:
             if reason == "lost when its capital was captured":
                 self.galaxy.achievements.award("capital_capture")
             elif reason in ("shot down while in transit", "destroyed by a nuclear strike"):
@@ -210,7 +212,7 @@ class CommandDirector:
         else:
             loss_position = ship.position if position is None else position
             system = min(self.galaxy.systems, key=lambda node: (node.pos.distance_to(loss_position), node.id))
-        self._transfer_arsenal(empire, system, arsenal_count)
+        self._transfer_arsenal(empire, system, arsenal_count, manual=manual and attacker == config.PLAYER_ID)
         self.galaxy.diplomacy.military_loss(attacker, empire_id, empire.escorts)
         empire.escorts = 0.0
         empire.command_lockout = config.COMMAND_DISRUPTION_DURATION
@@ -221,7 +223,7 @@ class CommandDirector:
                 f"Command ship {reason}! No new orders for {int(config.COMMAND_DISRUPTION_DURATION)} seconds."
             )
 
-    def on_nuclear_blast(self, position: pygame.Vector2, radius: float, attacker: int) -> None:
+    def on_nuclear_blast(self, position: pygame.Vector2, radius: float, attacker: int, manual: bool = False) -> None:
         destroyed = [
             (empire_id, self.galaxy.empires[empire_id].missiles_remaining)
             for empire_id, ship in self.ships.items()
@@ -229,13 +231,14 @@ class CommandDirector:
         ]
         for empire_id, arsenal in destroyed:
             self.galaxy.diplomacy.aggression(attacker, empire_id)
-            self.lose(empire_id, "destroyed by a nuclear strike", attacker, arsenal_count=arsenal)
+            self.lose(empire_id, "destroyed by a nuclear strike", attacker, arsenal_count=arsenal, manual=manual)
 
     def _escort_engagement(self, empire, position: pygame.Vector2, dt: float) -> float:
         escorts = empire.escorts
         escort_r = escort_range(escorts)
         incoming = 0.0
         by_attacker = {}
+        manual_player_damage = 0.0
         index = self._engagement_index
         scan = config.COMMAND_SHIP_SCAN_RADIUS if index is None else index[0]
         for system in self.galaxy._nearby_systems(position, scan):
@@ -246,6 +249,8 @@ class CommandDirector:
                 hit = system.ships * config.COMMAND_SHIP_DAMAGE_PER_SHIP * dt
                 incoming += hit
                 by_attacker[system.owner_id] = by_attacker.get(system.owner_id, 0.0) + hit
+                if system.owner_id == config.PLAYER_ID and not self.galaxy.autopilot:
+                    manual_player_damage += hit
                 if escorts >= 1.0 and distance <= escort_r:
                     before = system.ships
                     system.ships = max(0.0, system.ships - escorts * config.ESCORT_DPS_PER_SHIP * dt)
@@ -263,6 +268,8 @@ class CommandDirector:
                 hit = fleet.ships * config.COMMAND_SHIP_DAMAGE_PER_SHIP * dt
                 incoming += hit
                 by_attacker[fleet.owner_id] = by_attacker.get(fleet.owner_id, 0.0) + hit
+                if fleet.owner_id == config.PLAYER_ID and fleet.aggressive_order:
+                    manual_player_damage += hit
                 if escorts >= 1.0 and distance <= escort_r:
                     before = fleet.ships
                     fleet.ships = max(0.0, fleet.ships - escorts * config.ESCORT_DPS_PER_SHIP * dt)
@@ -270,6 +277,7 @@ class CommandDirector:
                         fleet.ships = 0.0
                     self.galaxy.diplomacy.military_loss(empire.id, fleet.owner_id, before - fleet.ships)
         self._last_attacker = max(by_attacker, key=by_attacker.get) if by_attacker else None
+        self._last_manual_attack = self._last_attacker == config.PLAYER_ID and manual_player_damage > 0 and manual_player_damage >= by_attacker.get(config.PLAYER_ID, 0.0)
         if escorts < 1.0:
             return incoming
         hit_chance = config.ESCORT_HIT_BASE / (config.ESCORT_HIT_BASE + escorts)
@@ -408,7 +416,7 @@ class CommandDirector:
             return
         ship.hull -= damage
         if ship.hull <= 0.0:
-            self.lose(ship.owner_id, "shot down while in transit", self._last_attacker, position=position)
+            self.lose(ship.owner_id, "shot down while in transit", self._last_attacker, position=position, manual=self._last_manual_attack)
 
     def update(self, dt: float) -> None:
         for empire_id in list(self.ai_relocation_cooldowns):

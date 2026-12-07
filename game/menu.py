@@ -186,6 +186,11 @@ class MainMenu:
         self._achievement_cards = None
         self._achievement_cards_key = None
         self._achievement_viewport = None
+        self._achievement_max_scroll = 0
+        self._achievement_track = None
+        self._achievement_drag = None
+        self._achievement_header = None
+        self._achievement_header_key = None
         self.galaxy_setting = _GalaxySetting()
         self.empire_setting = _EmpireSetting()
         self.difficulty_setting = _DifficultySetting()
@@ -204,6 +209,7 @@ class MainMenu:
         self.status_message = ""
         self.page = "main"
         self.scroll = 0
+        self._achievement_drag = None
         self._start_rect = None
         self._load_rect = None
         self._controls_rect = None
@@ -259,6 +265,7 @@ class MainMenu:
         self.empire_picker = False
         self.page = "main"
         self.scroll = 0
+        self._achievement_drag = None
 
     def sync_settings(self) -> None:
         self.empire_setting.index = config.PLAYER_EMPIRE_INDEX
@@ -277,6 +284,7 @@ class MainMenu:
         self.pending_delete_path = None
         self.page = "main"
         self.scroll = 0
+        self._achievement_drag = None
 
     def open_saves(self) -> None:
         self.save_files = list_save_files()
@@ -570,22 +578,42 @@ class MainMenu:
 
     def handle_event(self, event: pygame.event.Event) -> None:
         if self.page == "achievements":
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self._back_rect and self._back_rect.collidepoint(event.pos):
-                self.go_back()
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button in (4, 5):
+                    self.scroll += -96 if event.button == 4 else 96
+                elif event.button == 1:
+                    if self._back_rect and self._back_rect.collidepoint(event.pos):
+                        self.go_back()
+                        self._achievement_drag = None
+                        return
+                    if self._achievement_track and self._achievement_track.inflate(16, 0).collidepoint(event.pos):
+                        thumb = self._achievement_thumb
+                        self._achievement_drag = event.pos[1] - thumb.y if thumb.collidepoint(event.pos) else thumb.height // 2
+                        self._scroll_achievement_drag(event.pos[1])
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                self._achievement_drag = None
+            elif event.type == pygame.MOUSEMOTION and self._achievement_drag is not None:
+                self._scroll_achievement_drag(event.pos[1])
             elif event.type == pygame.MOUSEWHEEL:
-                self.scroll -= event.y * 72
+                self.scroll -= event.y * 96
             elif event.type == pygame.KEYDOWN:
                 if event.key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
                     self.go_back()
+                    self._achievement_drag = None
+                    return
                 elif event.key in (pygame.K_UP, pygame.K_w):
-                    self.scroll -= 72
+                    self.scroll -= 96
                 elif event.key in (pygame.K_DOWN, pygame.K_s):
-                    self.scroll += 72
+                    self.scroll += 96
                 elif event.key == pygame.K_PAGEUP:
-                    self.scroll -= 400
+                    self.scroll -= self._achievement_viewport.height if self._achievement_viewport else 400
                 elif event.key == pygame.K_PAGEDOWN:
-                    self.scroll += 400
-            self.scroll = max(0, self.scroll)
+                    self.scroll += self._achievement_viewport.height if self._achievement_viewport else 400
+                elif event.key == pygame.K_HOME:
+                    self.scroll = 0
+                elif event.key == pygame.K_END:
+                    self.scroll = self._achievement_max_scroll
+            self.scroll = max(0, min(self._achievement_max_scroll, self.scroll))
             return
         if self.page == "controls":
             self._handle_controls_event(event)
@@ -889,68 +917,65 @@ class MainMenu:
         hint_surface = small_font.render(hints, True, config.MUTED_TEXT)
         screen.blit(hint_surface, hint_surface.get_rect(midbottom=(sw // 2, sh - 24)))
 
+    def _scroll_achievement_drag(self, y):
+        track = self._achievement_track
+        thumb = self._achievement_thumb
+        travel = track.height - thumb.height
+        if travel > 0:
+            self.scroll = round((y - track.y - self._achievement_drag) * self._achievement_max_scroll / travel)
+
     def _draw_achievements_page(self, screen):
+        from .achievement_ui import build_header, build_cards, GOLD
         sw, sh = screen.get_size()
-        width = min(850, sw - 48)
+        width = min(940, sw - 48)
         left = (sw - width) // 2
-        title_font = pygame.font.Font(None, 48)
-        small_font = pygame.font.Font(None, 24)
         unlocked = self.achievement_store.unlocked
         earned = sum(key in unlocked for key in ACHIEVEMENTS)
-        title = title_font.render("ACHIEVEMENTS", True, config.TEXT)
-        screen.blit(title, title.get_rect(center=(sw // 2, 42)))
-        summary = small_font.render(f"{earned} / {len(ACHIEVEMENTS)} unlocked", True, config.MUTED_TEXT)
-        screen.blit(summary, summary.get_rect(center=(sw // 2, 80)))
-        bar = pygame.Rect(left, 100, width, 6)
-        pygame.draw.rect(screen, config.LANE_COLOR, bar, border_radius=3)
-        if earned:
-            pygame.draw.rect(screen, (120, 210, 158), (bar.x, bar.y, int(width * earned / len(ACHIEVEMENTS)), bar.h), border_radius=3)
-        viewport = pygame.Rect(left, 122, width, max(1, sh - 198))
+        header_key = (width, earned)
+        if self._achievement_header_key != header_key:
+            self._achievement_header = build_header(width, earned, len(ACHIEVEMENTS))
+            self._achievement_header_key = header_key
+        screen.blit(self._achievement_header, (left, 12))
+        viewport = pygame.Rect(left, 162, width, max(1, sh - 230))
         self._achievement_viewport = viewport
         cache_key = (width, tuple(unlocked.items()))
         if self._achievement_cards_key != cache_key:
-            cards = []
-            title_face = pygame.font.Font(None, 31)
-            detail_face = pygame.font.Font(None, 24)
-            for key, (name, description) in ACHIEVEMENTS.items():
-                achieved = key in unlocked
-                lines = self._wrap_text(detail_face, description, width - 46)
-                height = 76 + 22 * len(lines)
-                card = pygame.Surface((width - 10, height)).convert()
-                card.fill(config.PANEL_LIGHT if achieved else config.PANEL)
-                accent = (120, 210, 158) if achieved else config.MUTED_TEXT
-                pygame.draw.rect(card, accent if achieved else config.LANE_COLOR, card.get_rect(), 1, border_radius=3)
-                pygame.draw.rect(card, accent, (0, 0, 4, height))
-                card.blit(title_face.render(name, True, config.TEXT), (16, 10))
-                for index, line in enumerate(lines):
-                    card.blit(detail_face.render(line, True, config.MUTED_TEXT), (16, 43 + 22 * index))
-                status = f"UNLOCKED  |  {unlocked[key][:10]}" if achieved else "LOCKED"
-                card.blit(detail_face.render(status, True, accent), (16, height - 26))
-                cards.append(card)
-            self._achievement_cards = cards
+            self._achievement_cards, self._achievement_sections = build_cards(width - 22, unlocked, self._wrap_text)
             self._achievement_cards_key = cache_key
-        total_height = sum(card.get_height() + 8 for card in self._achievement_cards)
-        maximum = max(0, total_height - viewport.height)
+        total_height = sum(card.get_height() + 10 for card in self._achievement_cards)
+        total_height += sum(heading.get_height() + 8 for heading in self._achievement_sections.values())
+        maximum = self._achievement_max_scroll = max(0, total_height - viewport.height)
         self.scroll = max(0, min(maximum, self.scroll))
         previous_clip = screen.get_clip()
         screen.set_clip(viewport)
         y = viewport.y - self.scroll
-        for card in self._achievement_cards:
+        for i, card in enumerate(self._achievement_cards):
+            heading = self._achievement_sections.get(i)
+            if heading is not None:
+                if y + heading.get_height() > viewport.top and y < viewport.bottom:
+                    screen.blit(heading, (left, y))
+                y += heading.get_height() + 8
             if y + card.get_height() > viewport.top and y < viewport.bottom:
                 screen.blit(card, (left, y))
-            y += card.get_height() + 8
+            y += card.get_height() + 10
         screen.set_clip(previous_clip)
+        self._achievement_track = None
         if maximum:
-            thumb_height = max(20, int(viewport.height * viewport.height / total_height))
-            thumb_y = viewport.y + int((viewport.height - thumb_height) * self.scroll / maximum)
-            pygame.draw.rect(screen, config.LANE_HIGHLIGHT, (viewport.right - 5, thumb_y, 5, thumb_height), border_radius=2)
-        self._back_rect = pygame.Rect(left, sh - 58, 150, 42)
+            track = self._achievement_track = pygame.Rect(viewport.right - 14, viewport.y, 12, viewport.height)
+            thumb_height = min(track.height, max(28, int(track.height * viewport.height / total_height)))
+            thumb_y = track.y + int((track.height - thumb_height) * self.scroll / maximum)
+            self._achievement_thumb = pygame.Rect(track.x, thumb_y, track.width, thumb_height)
+            pygame.draw.rect(screen, (32, 43, 61), track, border_radius=6)
+            pygame.draw.rect(screen, GOLD, self._achievement_thumb, border_radius=6)
+        small_font = pygame.font.Font(None, 23)
+        self._back_rect = pygame.Rect(left, sh - 53, 145, 39)
         self._draw_dialog_button(screen, self._back_rect, "BACK", small_font)
-        hint = "Scroll to explore  |  Esc to return"
+        hint = "Wheel / drag scrollbar / arrows  |  Esc to return"
         if self.achievement_store.error:
-            hint = "Achievement file unavailable; see event log or check permissions."
+            hint = "Achievement file unavailable; check permissions."
         text = small_font.render(hint, True, config.MUTED_TEXT)
-        screen.blit(text, text.get_rect(midright=(sw - left, sh - 37)))
+        if text.get_width() < width - 155:
+            screen.blit(text, text.get_rect(midright=(sw - left, sh - 34)))
 
     def _draw_saves_page(self, screen: pygame.Surface) -> None:
         sw = screen.get_width()
