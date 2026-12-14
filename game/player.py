@@ -476,6 +476,8 @@ class PlayerController:
     ) -> None:
         if not self.message_history or self.message_history[-1] != message:
             self.message_history.append(message)
+            if len(self.message_history) > 2500:
+                del self.message_history[:500]
             if self.message_scroll:
                 self.message_scroll += 1
         self.message = message

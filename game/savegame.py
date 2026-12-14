@@ -370,7 +370,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         raise ValueError("Save file contains invalid empire IDs")
 
     for key, value in state.get("config_values", {}).items():
-        if key.isupper():
+        if key.isupper() and key != "FPS" and not key.startswith(("SIM_TICK", "SIM_MAX", "SIM_MIN", "SIM_CATCHUP")):
             setattr(config, key, value)
 
     for difficulty, preset in config.DIFFICULTY_PRESETS.items():

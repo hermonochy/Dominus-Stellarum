@@ -1,4 +1,5 @@
 import pygame
+from time import perf_counter
 
 from . import config
 from . import ui
@@ -20,6 +21,9 @@ from .savegame import (
 
 class GameApp:
     def __init__(self):
+        self._tick = None
+        self._sim_accumulator = 0.0
+        self._render_seconds = 0.0
         pygame.init()
         pygame.display.set_caption("Dominus Stellarum")
 
@@ -89,7 +93,49 @@ class GameApp:
             min(config.CAMERA_ZOOM_MAX, value)
         )
 
+    def _tick_steps(self, simulation_dt, visual_dt):
+        yield from self.galaxy.update_iter(simulation_dt, visual_dt)
+        yield from self.ai.update_iter(simulation_dt)
+
+    def _finish_tick(self):
+        tick = self._tick
+        if tick is not None:
+            self._tick = None
+            for _ in tick:
+                pass
+            self.galaxy.view_version += 1
+
+    def _advance_simulation(self, dt):
+        tick_length = config.SIM_TICK
+        self._sim_accumulator = min(self._sim_accumulator + dt, tick_length * config.SIM_MAX_BACKLOG)
+        if self._tick is None and self._sim_accumulator < tick_length:
+            return
+        frame_seconds = 1.0 / config.FPS
+        budget = max(config.SIM_MIN_SLICE, frame_seconds - self._render_seconds)
+        backlog = self._sim_accumulator / tick_length
+        if backlog > 1.0:
+            budget *= 1.0 + (backlog - 1.0) * config.SIM_CATCHUP_GAIN
+        budget = min(budget, config.SIM_MAX_SLICE)
+        deadline = perf_counter() + budget
+        while True:
+            tick = self._tick
+            if tick is None:
+                if self._sim_accumulator < tick_length:
+                    return
+                self._sim_accumulator -= tick_length
+                tick = self._tick = self._tick_steps(tick_length * self.speed, tick_length)
+            try:
+                next(tick)
+            except StopIteration:
+                self._tick = None
+            self.galaxy.view_version += 1
+            if perf_counter() >= deadline:
+                return
+
     def run(self):
+        self._sim_accumulator = 0.0
+        self._tick = None
+        self._render_seconds = 0.0
         while self.running:
             dt = self.clock.tick(config.FPS) / 500.0
             dt = min(dt, 0.1)
@@ -102,9 +148,10 @@ class GameApp:
             self.player.update(dt, self.camera)
 
             if self._game_running():
-                simulation_dt = dt * self.speed
-                self.galaxy.update(simulation_dt, visual_dt=dt)
-                self.ai.update(simulation_dt)
+                self._advance_simulation(dt)
+            else:
+                self._finish_tick()
+                self._sim_accumulator = 0.0
             self._drain_pending_messages()
             self._drain_alliance_notices()
             if self.achievement_store.dirty and not self.achievement_store.error:
@@ -112,12 +159,14 @@ class GameApp:
                 if self.achievement_store.error:
                     self.player._set_message(self.achievement_store.error)
 
+            render_start = perf_counter()
             self.renderer.screen = self.screen
             self.renderer.draw(self.galaxy, self.player, self.paused, self.speed, self.camera, dt)
             self._draw_alliance_notifications(dt)
             if self.save_dialog_visible:
                 self._draw_save_dialog()
             pygame.display.flip()
+            self._render_seconds += (perf_counter() - render_start - self._render_seconds) * 0.2
 
         self.achievement_store.flush()
         pygame.quit()
@@ -225,6 +274,8 @@ class GameApp:
         pygame.display.flip()
 
     def _start_game(self):
+        self._tick = None
+        self._sim_accumulator = 0.0
         try:
             self.menu.refresh_galaxy_roster()
             if self.menu._roster_error:
@@ -277,6 +328,8 @@ class GameApp:
         self.player._set_message(f"Game saved to {destination.name}.")
 
     def _load_game(self, path):
+        self._tick = None
+        self._sim_accumulator = 0.0
         try:
             snapshot = load_game(path)
             galaxy = restore_galaxy(snapshot)
@@ -346,7 +399,12 @@ class GameApp:
             self._open_empire_popup(empire)
 
     def _handle_events(self):
-        for event in pygame.event.get():
+        events = pygame.event.get()
+        if self._tick is not None and any(event.type not in (pygame.MOUSEMOTION, pygame.MOUSEWHEEL) for event in events):
+            self._finish_tick()
+        if any(event.type not in (pygame.MOUSEMOTION, pygame.MOUSEWHEEL) for event in events):
+            self.galaxy.view_version += 1
+        for event in events:
             if event.type == pygame.QUIT:
                 self.running = False
                 continue

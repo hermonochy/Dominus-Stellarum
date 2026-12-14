@@ -14,6 +14,10 @@ class Diplomacy:
         self.gains = {"military": {}, "territory": {}}
         self.active = False
         self.dirty = set()
+        self.version = 0
+        self._rows = {}
+        self._rows_stamp = None
+        self._allowed = {}
 
     @staticmethod
     def key(first, second):
@@ -29,6 +33,7 @@ class Diplomacy:
         self.losses.clear()
         self.dirty.clear()
         self.active = False
+        self.version += 1
         self.totals = {"military": {}, "territory": {}}
         self.gains = {"military": {}, "territory": {}}
         matrix = config.DIPLOMACY_INITIAL_MATRIX
@@ -47,8 +52,42 @@ class Diplomacy:
             return 100.0
         return self.values.get(self.key(first, second), config.DIPLOMACY_DEFAULT_RELATION)
 
+    def _store(self, pair, value):
+        old = self.values.get(pair, config.DIPLOMACY_DEFAULT_RELATION)
+        self.values[pair] = value
+        if (old < 0.0) != (value < 0.0):
+            self.version += 1
+
+    def hostile_row(self, empire_id):
+        if self._rows_stamp != self.version:
+            self._rows = {}
+            self._allowed = {}
+            self._rows_stamp = self.version
+        row = self._rows.get(empire_id)
+        if row is None:
+            values = self.values
+            default = config.DIPLOMACY_DEFAULT_RELATION
+            row = self._rows[empire_id] = frozenset(
+                other for other in range(len(self.galaxy.empires))
+                if other != empire_id and values.get((empire_id, other) if empire_id < other else (other, empire_id), default) < 0.0
+            )
+        return row
+
+    def allowed_row(self, empire_id):
+        self.hostile_row(empire_id)
+        allowed = self._allowed.get(empire_id)
+        if allowed is None:
+            allowed = self._allowed[empire_id] = self._rows[empire_id] | {empire_id, None}
+        return allowed
+
     def hostile(self, first, second):
-        return first is not None and second is not None and first != second and self.values.get((first, second) if first < second else (second, first), config.DIPLOMACY_DEFAULT_RELATION) < 0.0
+        if self._rows_stamp == self.version:
+            row = self._rows.get(first)
+            if row is not None:
+                return second in row
+        if first is None or second is None or first == second:
+            return False
+        return second in self.hostile_row(first)
 
     def can_target(self, first, second):
         return second is None or self.hostile(first, second)
@@ -64,7 +103,7 @@ class Diplomacy:
         value = self.clamp(-100.0 + (base + 100.0) * remaining)
         if remaining > 0 and value <= -100.0 and base > -100.0:
             value = -99.999999
-        self.values[pair] = min(self.values.get(pair, base), value)
+        self._store(pair, min(self.values.get(pair, base), value))
 
     def set_relationship(self, first, second, value):
         if first == second:
@@ -73,7 +112,9 @@ class Diplomacy:
         alliances = getattr(self.galaxy, "alliances", None)
         if alliances is None or pair not in alliances.active:
             value = min(config.ALLIANCE_THRESHOLD, value)
-        self.base[pair] = self.values[pair] = self.clamp(value)
+        value = self.clamp(value)
+        self.base[pair] = value
+        self._store(pair, value)
         self.dirty.discard(pair)
         for kind in ("military", "territory"):
             self.losses.pop((kind, first, second), None)
@@ -195,7 +236,10 @@ class Diplomacy:
                 continue
             value = config.DIPLOMACY_REBEL_PARENT_RELATION if empire.id == parent_id else -self.relationship(parent_id, empire.id)
             pair = self.key(rebel_id, empire.id)
-            self.base[pair] = self.values[pair] = self.clamp(min(config.ALLIANCE_THRESHOLD, value))
+            value = self.clamp(min(config.ALLIANCE_THRESHOLD, value))
+            self.base[pair] = value
+            self._store(pair, value)
+        self.version += 1
 
     def snapshot(self):
         self.flush()
@@ -206,10 +250,12 @@ class Diplomacy:
         if state:
             for name in ("base", "values", "losses", "totals", "gains"):
                 setattr(self, name, state[name])
+            self.version += 1
         else:
             for empire in self.galaxy.empires:
                 for other in self.galaxy.empires[:empire.id]:
                     pair = self.key(empire.id, other.id)
                     self.base.setdefault(pair, config.DIPLOMACY_DEFAULT_RELATION)
                     self.values.setdefault(pair, self.base[pair])
+            self.version += 1
             self.sync()

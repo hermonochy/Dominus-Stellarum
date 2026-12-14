@@ -1,5 +1,6 @@
 import math
 import random
+import threading
 import pygame
 
 from . import config
@@ -19,6 +20,13 @@ class Renderer:
         self.base_height = 800
         self._range_cache: dict[tuple[int, tuple[int, int, int]], pygame.Surface] = {}
         self._range_cache_zoom = camera['zoom']
+        self._range_quarter_cache = {}
+        self._range_layer_size = None
+        self._range_view_key = None
+        self._range_view_ready = False
+        self._range_ring_colors = {}
+        self._fleet_label_sprites = {}
+        self._fleet_sprite_zoom = None
         self._font_size = None
         self._ship_font_cache: dict[int, pygame.font.Font] = {}
         self._ship_label_cache: dict[tuple[int, str], pygame.Surface] = {}
@@ -97,6 +105,8 @@ class Renderer:
 
     def draw(self, galaxy, player, paused, speed, camera, dt=0.016):
         self.galaxy = galaxy
+        if min(self.screen.get_size()) < 1:
+            return
         self._recache_fonts()
         self._update_shake_state(galaxy, dt)
         self._draw_space_background()
@@ -225,7 +235,6 @@ class Renderer:
     def _draw_gun_ranges(self, galaxy, camera):
         zoom = camera['zoom']
         if self._range_cache_zoom != zoom:
-            self._range_cache.clear()
             self._range_cache_zoom = zoom
 
         offset_x = camera['offset_x']
@@ -233,6 +242,14 @@ class Renderer:
         sw = self.screen.get_width()
         sh = self.screen.get_height()
         margin = self.RANGE_CULL_MARGIN * zoom
+
+        version = getattr(galaxy, 'view_version', None)
+        view_key = None if version is None else (id(galaxy), version, zoom, offset_x, offset_y, sw, sh)
+        if view_key is not None and view_key == self._range_view_key and self._range_view_ready:
+            self.screen.blit(self._range_full, (0, 0), None, pygame.BLEND_PREMULTIPLIED)
+            return
+        self._range_view_key = view_key
+        self._range_view_ready = False
 
         entities = [
             (system.pos, system.owner_id, gun_range(system))
@@ -246,6 +263,7 @@ class Renderer:
         )
 
         blits = []
+        empires = galaxy.empires
         for world_pos, owner_id, world_radius in entities:
             radius = world_radius * zoom
             radius_i = int(radius)
@@ -259,13 +277,64 @@ class Renderer:
             if screen_y < -margin - radius or screen_y > sh + margin + radius:
                 continue
 
-            color = galaxy.empires[owner_id].color
-            surface = self._get_range_surface(radius_i, color)
+            if radius_i > 96:
+                radius_i -= radius_i % (radius_i // 96 + 1)
+            blits.append((screen_x, screen_y, radius_i, empires[owner_id].color))
+        if not blits:
+            return
+        self._draw_range_layer(blits, sw, sh)
+        self._range_view_ready = True
 
-            topleft = (int(screen_x) - radius_i - 2, int(screen_y) - radius_i - 2)
-            blits.append((surface, topleft))
-        if blits:
-            self.screen.blits(blits, doreturn=False)
+    def _get_quarter_range_surface(self, radius_q, color):
+        key = (radius_q, color)
+        cached = self._range_quarter_cache.get(key)
+        if cached is not None:
+            return cached
+        if len(self._range_quarter_cache) > 1500:
+            self._range_quarter_cache.clear()
+        diameter = radius_q * 2 + 2
+        fill_alpha = config.GUN_RANGE_FILL_ALPHA
+        surface = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
+        pygame.draw.circle(surface, (*(channel * fill_alpha // 255 for channel in color), fill_alpha), (radius_q + 1, radius_q + 1), radius_q)
+        self._range_quarter_cache[key] = surface
+        return surface
+
+    def _draw_range_layer(self, items, sw, sh):
+        quarter_w = (sw + 3) // 4
+        quarter_h = (sh + 3) // 4
+        if self._range_layer_size != (sw, sh):
+            self._range_layer_size = (sw, sh)
+            self._range_quarter = pygame.Surface((quarter_w, quarter_h), pygame.SRCALPHA)
+            self._range_full = pygame.Surface((quarter_w * 4, quarter_h * 4), pygame.SRCALPHA)
+            self._range_rings = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        quarter = self._range_quarter
+        quarter.fill((0, 0, 0, 0))
+        premultiplied = pygame.BLEND_PREMULTIPLIED
+        get_quarter = self._get_quarter_range_surface
+        ops = []
+        append = ops.append
+        for screen_x, screen_y, radius_i, color in items:
+            radius_q = radius_i // 4
+            if radius_q < 1:
+                radius_q = 1
+            append((get_quarter(radius_q, color), (int(screen_x) // 4 - radius_q - 1, int(screen_y) // 4 - radius_q - 1), None, premultiplied))
+        quarter.blits(ops, doreturn=False)
+        full = self._range_full
+        smoother = threading.Thread(target=pygame.transform.smoothscale, args=(quarter, full.get_size(), full))
+        smoother.start()
+        rings = self._range_rings
+        rings.fill((0, 0, 0, 0))
+        ring_alpha = config.GUN_RANGE_RING_ALPHA
+        draw_circle = pygame.draw.circle
+        ring_colors = self._range_ring_colors
+        for screen_x, screen_y, radius_i, color in items:
+            ring = ring_colors.get(color)
+            if ring is None:
+                ring = ring_colors[color] = (*(channel * ring_alpha // 255 for channel in color), ring_alpha)
+            draw_circle(rings, ring, (int(screen_x), int(screen_y)), radius_i, max(1, min(3, radius_i // 30 + 1)))
+        smoother.join()
+        full.blit(rings, (0, 0), None, premultiplied)
+        self.screen.blit(full, (0, 0), None, premultiplied)
 
     def _draw_escort_ranges(self, galaxy, camera):
         entities = []
@@ -590,6 +659,11 @@ class Renderer:
         sh = self.screen.get_height()
 
         incoming = {}
+        if self._fleet_sprite_zoom != id(self.small_font):
+            self._fleet_label_sprites.clear()
+            self._fleet_sprite_zoom = id(self.small_font)
+        label_cache = self._fleet_label_sprites
+        label_blits = []
         for fleet in galaxy.fleets:
             if fleet.wormhole_duration:
                 if fleet.owner_id == config.PLAYER_ID and not fleet.is_missile:
@@ -621,73 +695,58 @@ class Renderer:
                 direction = galaxy.systems[fleet.target_id].pos - position
 
             fleet_size = max(1, int(fleet.ships))
-            base_size = 1.4 * (fleet_size ** 0.35)
-            shape_size = min(base_size * zoom, 36)
+            shape_size = min(1.4 * (fleet_size ** 0.35) * zoom, 36)
 
-            if direction.length_squared() > 0:
-                direction = direction.normalize()
-                perp = pygame.Vector2(-direction.y, direction.x)
-
-                head_len = shape_size * 1.2
-                tail_len = shape_size * 0.6
-                half_width = shape_size * 0.4
-                notch_depth = shape_size * 0.5
-
-                tip_x = position.x + direction.x * head_len
-                tip_y = position.y + direction.y * head_len
-                left_x = position.x - direction.x * tail_len - perp.x * half_width
-                left_y = position.y - direction.y * tail_len - perp.y * half_width
-                notch_x = position.x - direction.x * (tail_len - notch_depth)
-                notch_y = position.y - direction.y * (tail_len - notch_depth)
-                right_x = position.x - direction.x * tail_len + perp.x * half_width
-                right_y = position.y - direction.y * tail_len + perp.y * half_width
-
-                points = [
-                    (int(tip_x * zoom + offset_x), int(tip_y * zoom + offset_y)),
-                    (int(left_x * zoom + offset_x), int(left_y * zoom + offset_y)),
-                    (int(notch_x * zoom + offset_x), int(notch_y * zoom + offset_y)),
-                    (int(right_x * zoom + offset_x), int(right_y * zoom + offset_y)),
-                ]
-
-                pygame.draw.polygon(self.screen, color, points)
-                outline_color = (
-                    min(255, color[0] + 50),
-                    min(255, color[1] + 50),
-                    min(255, color[2] + 50),
-                )
-                pygame.draw.polygon(self.screen, outline_color, points, 1)
-                engine_len = max(3, int(shape_size * 0.9))
-                engine_end = (
-                    int((position.x - direction.x * (tail_len + engine_len)) * zoom + offset_x),
-                    int((position.y - direction.y * (tail_len + engine_len)) * zoom + offset_y),
-                )
-                engine_start = (
-                    int((position.x - direction.x * tail_len) * zoom + offset_x),
-                    int((position.y - direction.y * tail_len) * zoom + offset_y),
-                )
-                pygame.draw.line(self.screen, (70, 190, 255), engine_start, engine_end, max(2, int(shape_size * 0.32)))
-                pygame.draw.line(self.screen, (205, 245, 255), engine_start, engine_end, max(1, int(shape_size * 0.12)))
-                pygame.draw.circle(self.screen, (225, 245, 255), (sx, sy), max(1, int(shape_size * 0.13)))
+            dir_x = direction.x
+            dir_y = direction.y
+            if dir_x * dir_x + dir_y * dir_y > 0:
+                self._draw_fleet_direct(color, position, dir_x, dir_y, shape_size, zoom, offset_x, offset_y, sx, sy)
 
             text = str(int(fleet.ships))
-            label = self._fleet_label_cache.get(text)
+            label = label_cache.get(text)
             if label is None:
-                if len(self._fleet_label_cache) > 512:
-                    self._fleet_label_cache.clear()
-                label = self.small_font.render(text, True, config.TEXT)
-                self._fleet_label_cache[text] = label
-
-            lx = sx - label.get_width() // 2 + 2
+                if len(label_cache) > 512:
+                    label_cache.clear()
+                plain = self.small_font.render(text, True, config.TEXT)
+                label = pygame.Surface((plain.get_width() + 4, plain.get_height() + 2), pygame.SRCALPHA)
+                label.fill((0, 0, 0, 160))
+                label.blit(plain, (2, 1))
+                label_cache[text] = (label, plain.get_width())
+                label = label_cache[text]
+            lx = sx - label[1] // 2 + 2
             ly = sy - int(shape_size) - 7
-            label_bg_rect = pygame.Rect(lx - 2, ly - 1, label.get_width() + 4, label.get_height() + 2)
-            bg = self._fleet_label_cache.get("___bg___" + str(label.get_width()) + "_" + str(label.get_height()))
-            if bg is None:
-                bg = pygame.Surface((label.get_width() + 4, label.get_height() + 2), pygame.SRCALPHA)
-                bg.fill((0, 0, 0, 160))
-                self._fleet_label_cache["___bg___" + str(label.get_width()) + "_" + str(label.get_height())] = bg
-            self.screen.blit(bg, (lx - 2, ly - 1))
-            self.screen.blit(label, (lx, ly))
+            label_blits.append((label[0], (lx - 2, ly - 1)))
+        if label_blits:
+            self.screen.blits(label_blits, doreturn=False)
         return incoming
+
+    def _draw_fleet_direct(self, color, position, dir_x, dir_y, shape_size, zoom, offset_x, offset_y, sx, sy):
+        length = math.hypot(dir_x, dir_y)
+        direction_x = dir_x / length
+        direction_y = dir_y / length
+        perp_x = -direction_y
+        perp_y = direction_x
+        head_len = shape_size * 1.2
+        tail_len = shape_size * 0.6
+        half_width = shape_size * 0.4
+        notch_depth = shape_size * 0.5
+        px = position.x
+        py = position.y
+        points = [
+            (int((px + direction_x * head_len) * zoom + offset_x), int((py + direction_y * head_len) * zoom + offset_y)),
+            (int((px - direction_x * tail_len - perp_x * half_width) * zoom + offset_x), int((py - direction_y * tail_len - perp_y * half_width) * zoom + offset_y)),
+            (int((px - direction_x * (tail_len - notch_depth)) * zoom + offset_x), int((py - direction_y * (tail_len - notch_depth)) * zoom + offset_y)),
+            (int((px - direction_x * tail_len + perp_x * half_width) * zoom + offset_x), int((py - direction_y * tail_len + perp_y * half_width) * zoom + offset_y)),
+        ]
+        screen = self.screen
+        pygame.draw.polygon(screen, color, points)
+        pygame.draw.polygon(screen, (min(255, color[0] + 50), min(255, color[1] + 50), min(255, color[2] + 50)), points, 1)
+        engine_len = max(3, int(shape_size * 0.9))
+        engine_end = (int((px - direction_x * (tail_len + engine_len)) * zoom + offset_x), int((py - direction_y * (tail_len + engine_len)) * zoom + offset_y))
+        engine_start = (int((px - direction_x * tail_len) * zoom + offset_x), int((py - direction_y * tail_len) * zoom + offset_y))
+        pygame.draw.line(screen, (70, 190, 255), engine_start, engine_end, max(2, int(shape_size * 0.32)))
+        pygame.draw.line(screen, (205, 245, 255), engine_start, engine_end, max(1, int(shape_size * 0.12)))
+        pygame.draw.circle(screen, (225, 245, 255), (sx, sy), max(1, int(shape_size * 0.13)))
 
     def _draw_command_ships(self, galaxy, player, camera):
         zoom = camera['zoom']
@@ -874,14 +933,38 @@ class Renderer:
         scale = max(0.65, min(1.7, zoom))
         tail_length_scale = max(0.85, min(1.3, zoom))
 
-        for shot in galaxy.combat_shots:
+        shots = galaxy.combat_shots
+        screen = self.screen
+        draw_line = pygame.draw.line
+        draw_circle = pygame.draw.circle
+        draw_polygon = pygame.draw.polygon
+        hypot = math.hypot
+        radius = max(1.5, 2.5 * scale)
+        dark_width = max(4, int(7 * scale))
+        main_width = max(2, int(4 * scale))
+        hot_width = max(1, int(2 * scale))
+        head_radius = max(3, int(radius * 1.8))
+        core_radius = max(1, int(radius * 0.68))
+        nose_length = radius * 2.2
+        rear_length = radius * 1.6
+        wing_length = radius * 1.05
+        inner_length = radius * 0.42
+        hot_add = 255 * 0.42
+        core_color = (255, 255, 250)
+        spark_color = (255, 255, 245)
+        left_limit = -24
+        right_limit = sw + 24
+        bottom_limit = sh + 24
+        for shot in shots:
             progress = 1.0 - shot.lifetime / shot.max_lifetime
             progress = min(1.0, max(0.0, progress))
-            start_x = shot.start.x * zoom + offset_x
-            start_y = shot.start.y * zoom + offset_y
-            delta_x = (shot.end.x - shot.start.x) * zoom
-            delta_y = (shot.end.y - shot.start.y) * zoom
-            path_length = math.hypot(delta_x, delta_y)
+            start = shot.start
+            end = shot.end
+            start_x = start.x * zoom + offset_x
+            start_y = start.y * zoom + offset_y
+            delta_x = (end.x - start.x) * zoom
+            delta_y = (end.y - start.y) * zoom
+            path_length = hypot(delta_x, delta_y)
             if path_length < 0.5:
                 continue
             direction_x = delta_x / path_length
@@ -889,36 +972,36 @@ class Renderer:
             head_x = start_x + delta_x * progress
             head_y = start_y + delta_y * progress
             tail_length = min(38.0, max(14.0, path_length * 0.16)) * tail_length_scale
-            tail_x = head_x - direction_x * tail_length
-            tail_y = head_y - direction_y * tail_length
-            if head_x < -tail_length - 24 or head_x > sw + tail_length + 24:
+            if head_x < left_limit - tail_length or head_x > right_limit + tail_length:
                 continue
-            if head_y < -tail_length - 24 or head_y > sh + tail_length + 24:
+            if head_y < left_limit - tail_length or head_y > bottom_limit + tail_length:
                 continue
+            tail = (int(head_x - direction_x * tail_length), int(head_y - direction_y * tail_length))
 
             fade = max(0.38, 1.0 - progress * 0.28)
-            color = tuple(max(0, min(255, int(channel * fade))) for channel in shot.color)
-            hot_color = tuple(max(0, min(255, int(channel * 0.58 + 255 * 0.42))) for channel in color)
-            dark_color = tuple(max(0, min(255, int(channel * 0.34))) for channel in color)
-            radius = max(1.5, 2.5 * scale)
-            tail = (int(tail_x), int(tail_y))
+            base = shot.color
+            red = int(base[0] * fade)
+            green = int(base[1] * fade)
+            blue = int(base[2] * fade)
+            color = (red, green, blue)
+            hot_color = (int(red * 0.58 + hot_add), int(green * 0.58 + hot_add), int(blue * 0.58 + hot_add))
             head = (int(head_x), int(head_y))
-            pygame.draw.line(self.screen, dark_color, tail, head, max(4, int(7 * scale)))
-            pygame.draw.line(self.screen, color, tail, head, max(2, int(4 * scale)))
-            pygame.draw.line(self.screen, hot_color, tail, head, max(1, int(2 * scale)))
-            pygame.draw.circle(self.screen, color, head, max(3, int(radius * 1.8)))
-            pygame.draw.circle(self.screen, (255, 255, 245), head, max(1, int(radius * 0.68)))
+            draw_line(screen, (int(red * 0.34), int(green * 0.34), int(blue * 0.34)), tail, head, dark_width)
+            draw_line(screen, color, tail, head, main_width)
+            draw_line(screen, hot_color, tail, head, hot_width)
+            draw_circle(screen, color, head, head_radius)
+            draw_circle(screen, spark_color, head, core_radius)
 
             perpendicular_x = -direction_y
             perpendicular_y = direction_x
-            nose = (int(head_x + direction_x * radius * 2.2), int(head_y + direction_y * radius * 2.2))
-            rear = (int(head_x - direction_x * radius * 1.6), int(head_y - direction_y * radius * 1.6))
-            wing_a = (int(head_x + perpendicular_x * radius * 1.05), int(head_y + perpendicular_y * radius * 1.05))
-            wing_b = (int(head_x - perpendicular_x * radius * 1.05), int(head_y - perpendicular_y * radius * 1.05))
-            pygame.draw.polygon(self.screen, hot_color, (nose, wing_a, rear, wing_b))
-            inner_a = (int(head_x + perpendicular_x * radius * 0.42), int(head_y + perpendicular_y * radius * 0.42))
-            inner_b = (int(head_x - perpendicular_x * radius * 0.42), int(head_y - perpendicular_y * radius * 0.42))
-            pygame.draw.polygon(self.screen, (255, 255, 250), (nose, inner_a, rear, inner_b))
+            nose = (int(head_x + direction_x * nose_length), int(head_y + direction_y * nose_length))
+            rear = (int(head_x - direction_x * rear_length), int(head_y - direction_y * rear_length))
+            wing_a = (int(head_x + perpendicular_x * wing_length), int(head_y + perpendicular_y * wing_length))
+            wing_b = (int(head_x - perpendicular_x * wing_length), int(head_y - perpendicular_y * wing_length))
+            draw_polygon(screen, hot_color, (nose, wing_a, rear, wing_b))
+            inner_a = (int(head_x + perpendicular_x * inner_length), int(head_y + perpendicular_y * inner_length))
+            inner_b = (int(head_x - perpendicular_x * inner_length), int(head_y - perpendicular_y * inner_length))
+            draw_polygon(screen, core_color, (nose, inner_a, rear, inner_b))
 
     def _draw_combat_impacts(self, galaxy, camera):
         zoom = camera['zoom']
@@ -928,7 +1011,15 @@ class Renderer:
         screen_height = self.screen.get_height()
         scale = max(0.65, min(1.7, zoom))
         background = config.BACKGROUND
-        for impact in galaxy.combat_impacts:
+        impacts = galaxy.combat_impacts
+        screen = self.screen
+        draw_line = pygame.draw.line
+        draw_circle = pygame.draw.circle
+        cos = math.cos
+        sin = math.sin
+        bg_r, bg_g, bg_b = background
+        ray_signs = [(ray, ray * (math.tau / 8.0), 2.2 if ray % 2 else -1.7, (5.0 + (ray % 3) * 2.2)) for ray in range(8)]
+        for impact in impacts:
             progress = min(1.0, max(0.0, impact.age / impact.max_age))
             fade = (1.0 - progress) ** 1.7
             if fade <= 0.0:
@@ -940,34 +1031,38 @@ class Renderer:
             ease = 1.0 - (1.0 - progress) ** 2.2
             radius = max(2, int((4.0 + 19.0 * ease) * scale))
             base = impact.color
-            ring_color = tuple(
-                max(0, min(255, int(background[channel] + (base[channel] - background[channel]) * fade)))
-                for channel in range(3)
+            ring_color = (
+                max(0, min(255, int(bg_r + (base[0] - bg_r) * fade))),
+                max(0, min(255, int(bg_g + (base[1] - bg_g) * fade))),
+                max(0, min(255, int(bg_b + (base[2] - bg_b) * fade))),
             )
-            hot_color = tuple(
-                max(0, min(255, int(background[channel] + ((base[channel] * 0.45 + 255 * 0.55) - background[channel]) * fade)))
-                for channel in range(3)
+            hot_color = (
+                max(0, min(255, int(bg_r + ((base[0] * 0.45 + 255 * 0.55) - bg_r) * fade))),
+                max(0, min(255, int(bg_g + ((base[1] * 0.45 + 255 * 0.55) - bg_g) * fade))),
+                max(0, min(255, int(bg_b + ((base[2] * 0.45 + 255 * 0.55) - bg_b) * fade))),
             )
             core_fade = max(0.0, 1.0 - progress / 0.62)
-            core_color = tuple(
-                max(0, min(255, int(background[channel] + (255 - background[channel]) * core_fade)))
-                for channel in range(3)
-            )
-            pygame.draw.circle(self.screen, ring_color, (sx, sy), radius, max(1, int(2.4 * scale * fade)))
+            center = (sx, sy)
+            draw_circle(screen, ring_color, center, radius, max(1, int(2.4 * scale * fade)))
             inner_radius = max(1, int(radius * 0.58))
-            pygame.draw.circle(self.screen, hot_color, (sx, sy), inner_radius, max(1, int(1.5 * scale * fade)))
+            draw_circle(screen, hot_color, center, inner_radius, max(1, int(1.5 * scale * fade)))
             if core_fade > 0.0:
-                pygame.draw.circle(self.screen, hot_color, (sx, sy), max(2, int((5.0 - 2.5 * progress) * scale)))
-                pygame.draw.circle(self.screen, core_color, (sx, sy), max(1, int(2.0 * scale * core_fade)))
-            for ray in range(8):
-                angle = ray * (math.tau / 8.0) + impact.age * (2.2 if ray % 2 else -1.7)
-                length = (5.0 + (ray % 3) * 2.2) * scale * fade
-                inner = max(1.0, radius * 0.34)
-                x1 = int(sx + math.cos(angle) * inner)
-                y1 = int(sy + math.sin(angle) * inner)
-                x2 = int(sx + math.cos(angle) * (inner + length))
-                y2 = int(sy + math.sin(angle) * (inner + length))
-                pygame.draw.line(self.screen, ring_color, (x1, y1), (x2, y2), max(1, int(2.0 * scale * fade)))
+                core_color = (
+                    max(0, min(255, int(bg_r + (255 - bg_r) * core_fade))),
+                    max(0, min(255, int(bg_g + (255 - bg_g) * core_fade))),
+                    max(0, min(255, int(bg_b + (255 - bg_b) * core_fade))),
+                )
+                draw_circle(screen, hot_color, center, max(2, int((5.0 - 2.5 * progress) * scale)))
+                draw_circle(screen, core_color, center, max(1, int(2.0 * scale * core_fade)))
+            inner = max(1.0, radius * 0.34)
+            ray_width = max(1, int(2.0 * scale * fade))
+            age = impact.age
+            for ray, base_angle, spin, length_base in ray_signs:
+                angle = base_angle + age * spin
+                length = length_base * scale * fade
+                cos_a = cos(angle)
+                sin_a = sin(angle)
+                draw_line(screen, ring_color, (int(sx + cos_a * inner), int(sy + sin_a * inner)), (int(sx + cos_a * (inner + length)), int(sy + sin_a * (inner + length))), ray_width)
 
     def _get_ship_font(self, font_size: int) -> pygame.font.Font:
         font = self._ship_font_cache.get(font_size)
@@ -1021,6 +1116,7 @@ class Renderer:
         selected_id = player.selected_system_id
         gathering_points = galaxy.gathering_points
         empires_colors = [empire.color for empire in galaxy.empires]
+        star_blits = []
 
         for system in galaxy.systems:
             screen_x = system.pos.x * zoom + offset_x
@@ -1064,11 +1160,13 @@ class Renderer:
                     pygame.draw.line(self.screen, c, (cx, cy - dy * arm), (cx, cy + dy * arm), 2)
             dr = int(display_radius)
             halo = max(dr + 3, int((dr + 7) * max(0.7, zoom)))
+            core = dr + int(2 * zoom)
             pygame.draw.circle(self.screen, tuple(int(channel * 0.42) for channel in color), (sx, sy), halo, 1)
-            pygame.draw.circle(self.screen, config.STAR_CORE_COLOR, (sx, sy), dr + int(2 * zoom))
+            pygame.draw.circle(self.screen, config.STAR_CORE_COLOR, (sx, sy), core)
             pygame.draw.circle(self.screen, color, (sx, sy), dr)
-            label = self._get_ship_label(font_size, str(int(system.ships)))
-            self.screen.blit(label, (sx + dr + 5, sy - 8))
+            star_blits.append((self._get_ship_label(font_size, str(int(system.ships))), (sx + dr + 5, sy - 8)))
+        if star_blits:
+            self.screen.blits(star_blits, doreturn=False)
 
     def _reachable_count(self, galaxy: Galaxy, system_id: int) -> int:
         if self._reachable_galaxy is not galaxy or self._reachable_revision != galaxy.wormholes.revision:

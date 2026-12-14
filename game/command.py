@@ -88,28 +88,32 @@ class CommandDirector:
             return None
 
         protection = Preferences(self.galaxy.empires[empire_id]).factor("command_protection") if strategic else 1.0
-        missile_targets = [self.galaxy.systems[f.target_id].pos for f in self.galaxy.fleets if f.is_missile and self.galaxy.diplomacy.hostile(empire_id, f.owner_id)] if strategic else []
+        hostile_row = self.galaxy.diplomacy.hostile_row(empire_id)
+        systems = self.galaxy.systems
+        missile_targets = [systems[f.target_id].pos for f in self.galaxy.fleets if f.is_missile and f.owner_id in hostile_row] if strategic else []
         inbound_threats = self.galaxy.wormholes.endpoint_threats(empire_id) if strategic else {}
         for fleet in self.galaxy.fleets:
-            if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id):
+            if fleet.owner_id in hostile_row and not fleet.is_missile:
                 inbound_threats[fleet.target_id] = inbound_threats.get(fleet.target_id, 0.0) + fleet.ships
                 if fleet.wormhole_duration and fleet.route_index < len(fleet.route):
                     exit_id = fleet.route[fleet.route_index]
                     if exit_id != fleet.target_id:
                         inbound_threats[exit_id] = inbound_threats.get(exit_id, 0.0) + fleet.ships
+        neighbors = self.galaxy.neighbors
+
         def score(system_id):
-            system = self.galaxy.systems[system_id]
+            system = systems[system_id]
             inbound = inbound_threats.get(system_id, 0.0)
             hostile = sum(
-                self.galaxy.systems[nid].ships
-                for nid in self.galaxy.neighbors.get(system_id, ())
-                if self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id)
+                systems[nid].ships
+                for nid in neighbors.get(system_id, ())
+                if systems[nid].owner_id in hostile_row
             )
             return (
                 depths[system_id] * config.COMMAND_AI_DEPTH_WEIGHT * protection
                 + min(system.ships, 200) * config.COMMAND_AI_GARRISON_WEIGHT * protection
                 - (inbound + hostile) * config.COMMAND_AI_DANGER_WEIGHT * protection ** 2
-                - (config.PERSONALITY_COMMAND_NUCLEAR_PENALTY if any(system.pos.distance_to(pos) <= config.NUCLEAR_EFFECT_RADIUS for pos in missile_targets) else 0.0)
+                - (config.PERSONALITY_COMMAND_NUCLEAR_PENALTY if missile_targets and any(system.pos.distance_to(pos) <= config.NUCLEAR_EFFECT_RADIUS for pos in missile_targets) else 0.0)
             )
 
         return max(depths, key=lambda sid: (score(sid), self.galaxy.systems[sid].ships, -sid))

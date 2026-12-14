@@ -27,9 +27,15 @@ class Preferences:
     def __init__(self, empire):
         self.empire = empire
         self._factors = {}
+        self._values = {}
+        self._reserves = {}
+        self._unrest_caution = None
 
     def value(self, key):
-        return self.empire.personality.get(key, 50) / 100.0
+        cached = self._values.get(key)
+        if cached is None:
+            cached = self._values[key] = self.empire.personality.get(key, 50) / 100.0
+        return cached
 
     def centered(self, key):
         return 2.0 * self.value(key) - 1.0
@@ -45,10 +51,16 @@ class Preferences:
         return clamp((config.HAPPINESS_REBELLION_THRESHOLD + 15 - self.empire.happiness) / max(1.0, config.HAPPINESS_REBELLION_THRESHOLD + 15), 0.0, 1.0)
 
     def unrest_caution(self):
-        return self.unrest() * (1.0 - 0.75 * self.value("expansionism"))
+        cached = self._unrest_caution
+        if cached is None:
+            cached = self._unrest_caution = self.unrest() * (1.0 - 0.75 * self.value("expansionism"))
+        return cached
 
     def reserve(self, base):
-        return max(1.0, base * self.factor("reserve") + config.PERSONALITY_UNREST_RESERVE * self.unrest_caution())
+        cached = self._reserves.get(base)
+        if cached is None:
+            cached = self._reserves[base] = max(1.0, base * self.factor("reserve") + config.PERSONALITY_UNREST_RESERVE * self.unrest_caution())
+        return cached
 
     def attack_threshold(self):
         return config.AI_ATTACK_THRESHOLD * self.factor("attack_threshold") * (1 + config.PERSONALITY_UNREST_CAUTION * self.unrest_caution())
