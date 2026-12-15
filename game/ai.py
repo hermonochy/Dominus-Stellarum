@@ -5,6 +5,7 @@ from . import config
 from .galaxy import Galaxy
 from .models import StarSystem
 from .personality import Preferences, clamp
+from .planner import Planner
 
 class AIController:
     def __init__(self, galaxy: Galaxy):
@@ -24,6 +25,11 @@ class AIController:
         self.stalled_since: dict[int, float] = {}
         self._turn_threats = None
         self._turn_preferences = None
+        self.level_override: dict[int, int] = {}
+        self.planner = Planner(self)
+
+    def level(self, empire_id):
+        return self.level_override.get(empire_id, config.AI_STRATEGIC_LEVEL)
 
     def update(self, dt: float) -> None:
         for _ in self.update_iter(dt):
@@ -67,6 +73,7 @@ class AIController:
         self.think_timer -= config.AI_THINK_INTERVAL
 
         self.galaxy._ai_owned = self.galaxy.ownership_groups()
+        self.planner.begin_round()
         try:
             for empire in self.galaxy.empires:
                 if not empire.alive or not self.galaxy.command.can_order(empire.id):
@@ -78,6 +85,7 @@ class AIController:
                 yield from self._think_for_empire(empire.id)
                 yield
         finally:
+            self.planner.end_round()
             self.galaxy._ai_owned = None
             self._turn_threats = None
             self._turn_preferences = None
@@ -829,18 +837,23 @@ class AIController:
                 if target is not None and self.galaxy.systems[target].owner_id != shared:
                     targets[empire_id] = None
 
+        strategic = self.level(empire_id) >= 1
         defense_first = preferences.value("defensiveness") * 100 >= config.PERSONALITY_DEFENSE_FIRST_THRESHOLD
         if defense_first:
             self._try_defense(empire_id, front_lines)
             yield 4
-        if self.massing_focus.get(empire_id) is not None:
+        if strategic:
+            pass
+        elif self.massing_focus.get(empire_id) is not None:
             yield from self._maintain_massing_campaign(empire_id, front_lines)
             self._execute_massing_assault(empire_id)
         elif self.rng.random() < clamp(config.AI_MASSING_CHANCE * config.PERSONALITY_MASSING_CHANCE_SCALE * preferences.factor("concentration") ** 2, 0.0, 1.0):
             self._try_initiate_massing_campaign(empire_id, front_lines)
 
         yield 5
-        if self.breakthrough_focus.get(empire_id) is None:
+        if strategic:
+            pass
+        elif self.breakthrough_focus.get(empire_id) is None:
             self.breakthrough_focus[empire_id] = self._find_best_breakthrough_target(
                 empire_id, front_lines
             )
@@ -853,14 +866,18 @@ class AIController:
         if not defense_first:
             self._try_defense(empire_id, front_lines)
             yield 7
-        self._try_expansion(empire_id, preferences.expansion_budget(config.AI_MAX_EXPANSIONS_PER_TICK))
+        if strategic:
+            self.planner.execute(empire_id, front_lines)
+        else:
+            self._try_expansion(empire_id, preferences.expansion_budget(config.AI_MAX_EXPANSIONS_PER_TICK))
         yield 8
-        self._try_blitz(empire_id)
+        if not strategic:
+            self._try_blitz(empire_id)
         yield 9
         self._release_rear_ships(empire_id, front_lines)
         yield 10
 
-        if self.blitz_target.get(empire_id) is None:
+        if not strategic and self.blitz_target.get(empire_id) is None:
             border_ids = {nid for system in self.galaxy.owned_systems(empire_id) for nid in self.galaxy.neighbors[system.id]
                           if self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id)}
             border_targets = [self.galaxy.systems[sid] for sid in sorted(border_ids)]
