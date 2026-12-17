@@ -1336,6 +1336,12 @@ class Galaxy:
                 self.active_combat[other.id] = self.active_combat.get(other.id, 0.0) + config.SYSTEM_VS_SYSTEM_PER_SHIP
         fleet_grid = self._build_fleet_grid()
         seen_pairs: set[tuple[int, int]] = set()
+        longest_system_range = 0.0
+        for system in self.systems:
+            if system.owner_id is not None and system.ships > config.COMBAT_MIN_SHIPS:
+                reach = gun_range(system)
+                if reach > longest_system_range:
+                    longest_system_range = reach
         for fleet in self.fleets:
             slice_counter += 1
             if slice_counter & 127 == 0:
@@ -1348,6 +1354,26 @@ class Galaxy:
             shooter_color = self.empires[fleet.owner_id].color
             opponents = hostile_owners[fleet.owner_id]
             if not opponents:
+                continue
+            fleet_position = fleet.position
+            for system in self._nearby_systems(fleet_position, longest_system_range, opponents):
+                if system.ships <= config.COMBAT_MIN_SHIPS or fleet.ships <= config.COMBAT_MIN_SHIPS:
+                    continue
+                if fleet_position.distance_to(system.pos) > gun_range(system):
+                    continue
+                self._diplomatic_fire(system, fleet, system.pos, fleet_position, dt, config.SYSTEM_VS_SYSTEM_PER_SHIP, self.rng, True)
+                emitted = self._emit_combat_stream_shots(
+                    ("system-fleet", system.id, fleet.id),
+                    system.pos,
+                    fleet_position,
+                    self.empires[system.owner_id].color,
+                    config.DEFENDER_SHOTS_PER_SECOND,
+                    dt,
+                    visual_dt,
+                    shot_allowance,
+                )
+                shot_allowance -= emitted
+            if fleet.ships <= config.COMBAT_MIN_SHIPS:
                 continue
             for system in self._nearby_systems(fleet.position, shooter_range, opponents):
                 if system.ships <= config.COMBAT_MIN_SHIPS:
@@ -1386,19 +1412,20 @@ class Galaxy:
                     shot_allowance,
                 )
                 shot_allowance -= emitted
-                other_color = self.empires[other.owner_id].color
-                self._diplomatic_fire(other, fleet, other.position, fleet.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
-                emitted = self._emit_combat_stream_shots(
-                    ("fleet-fleet", other.id, fleet.id),
-                    other.position,
-                    fleet.position,
-                    other_color,
-                    config.ATTACKER_SHOTS_PER_SECOND,
-                    dt,
-                    visual_dt,
-                    shot_allowance,
-                )
-                shot_allowance -= emitted
+                if other.position.distance_to(fleet.position) <= gun_range(other):
+                    other_color = self.empires[other.owner_id].color
+                    self._diplomatic_fire(other, fleet, other.position, fleet.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
+                    emitted = self._emit_combat_stream_shots(
+                        ("fleet-fleet", other.id, fleet.id),
+                        other.position,
+                        fleet.position,
+                        other_color,
+                        config.ATTACKER_SHOTS_PER_SECOND,
+                        dt,
+                        visual_dt,
+                        shot_allowance,
+                    )
+                    shot_allowance -= emitted
         for stream_key in tuple(self._shot_stream_elapsed):
             if stream_key not in self._active_shot_streams:
                 del self._shot_stream_elapsed[stream_key]
