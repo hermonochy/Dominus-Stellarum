@@ -370,16 +370,18 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         raise ValueError("Save file contains invalid empire IDs")
 
     for key, value in state.get("config_values", {}).items():
-        if key.isupper() and key != "FPS" and not key.startswith(("SIM_TICK", "SIM_MAX", "SIM_MIN", "SIM_CATCHUP")):
+        if key.isupper() and key != "FPS" and not key.startswith(("SIM_TICK", "SIM_MAX", "SIM_MIN", "SIM_LOOKAHEAD", "SIM_DT", "SIM_COST", "SIM_CATCHUP", "FALLIBLE_")):
             setattr(config, key, value)
 
     for difficulty, preset in config.DIFFICULTY_PRESETS.items():
         preset["WORMHOLE_DIFFICULTY"] = difficulty
     if "WORMHOLE_DIFFICULTY" not in state.get("config_values", {}):
         config.WORMHOLE_DIFFICULTY = next((name for name, preset in config.DIFFICULTY_PRESETS.items()
-            if all(getattr(config, key, None) == value for key, value in preset.items() if key not in ("WORMHOLE_DIFFICULTY", "AI_STRATEGIC_LEVEL"))), "Normal")
+            if all(getattr(config, key, None) == value for key, value in preset.items() if key not in ("WORMHOLE_DIFFICULTY", "AI_STRATEGIC_LEVEL", "AI_FALLIBILITY"))), "Normal")
     if "AI_STRATEGIC_LEVEL" not in state.get("config_values", {}):
         config.AI_STRATEGIC_LEVEL = config.DIFFICULTY_PRESETS.get(config.WORMHOLE_DIFFICULTY, {}).get("AI_STRATEGIC_LEVEL", 0)
+    if "AI_FALLIBILITY" not in state.get("config_values", {}):
+        config.AI_FALLIBILITY = config.DIFFICULTY_PRESETS.get(config.WORMHOLE_DIFFICULTY, {}).get("AI_FALLIBILITY", 0.0)
 
     active_empire_indices = list(state["active_empire_indices"])
     player_id = int(state["player_id"])

@@ -23,7 +23,10 @@ class GameApp:
     def __init__(self):
         self._tick = None
         self._sim_accumulator = 0.0
-        self._render_seconds = 0.0
+        self._sim_credit = 0.0
+        self._tick_cost = 0.01
+        self._tick_spent = 0.0
+        self._smooth_dt = 1.0 / config.FPS * 2.0
         pygame.init()
         pygame.display.set_caption("Dominus Stellarum")
 
@@ -107,35 +110,39 @@ class GameApp:
 
     def _advance_simulation(self, dt):
         tick_length = config.SIM_TICK
+        floor = tick_length * (1.0 - config.SIM_LOOKAHEAD)
         self._sim_accumulator = min(self._sim_accumulator + dt, tick_length * config.SIM_MAX_BACKLOG)
-        if self._tick is None and self._sim_accumulator < tick_length:
+        if self._tick is None and self._sim_accumulator < floor:
+            self._sim_credit = min(self._sim_credit, 0.0)
             return
-        frame_seconds = 1.0 / config.FPS
-        budget = max(config.SIM_MIN_SLICE, frame_seconds - self._render_seconds)
+        self._smooth_dt += (dt - self._smooth_dt) * config.SIM_DT_SMOOTHING
         backlog = self._sim_accumulator / tick_length
-        if backlog > 1.0:
-            budget *= 1.0 + (backlog - 1.0) * config.SIM_CATCHUP_GAIN
-        budget = min(budget, config.SIM_MAX_SLICE)
-        deadline = perf_counter() + budget
-        while True:
+        demand = max(0.0, self._smooth_dt / tick_length + config.SIM_CATCHUP_GAIN * backlog)
+        self._sim_credit = min(self._sim_credit + demand * self._tick_cost, config.SIM_MAX_SLICE)
+        while self._sim_credit > 0.0:
+            started = perf_counter()
             tick = self._tick
             if tick is None:
-                if self._sim_accumulator < tick_length:
+                if self._sim_accumulator < floor:
+                    self._sim_credit = min(self._sim_credit, 0.0)
                     return
                 self._sim_accumulator -= tick_length
                 tick = self._tick = self._tick_steps(tick_length * self.speed, tick_length)
+                self._tick_spent = 0.0
             try:
                 next(tick)
+                finished = False
             except StopIteration:
                 self._tick = None
+                finished = True
             self.galaxy.view_version += 1
-            if perf_counter() >= deadline:
-                return
+            elapsed = perf_counter() - started
+            self._sim_credit -= elapsed
+            self._tick_spent += elapsed
+            if finished:
+                self._tick_cost += (self._tick_spent - self._tick_cost) * config.SIM_COST_SMOOTHING
 
     def run(self):
-        self._sim_accumulator = 0.0
-        self._tick = None
-        self._render_seconds = 0.0
         while self.running:
             dt = self.clock.tick(config.FPS) / 500.0
             dt = min(dt, 0.1)
@@ -159,14 +166,12 @@ class GameApp:
                 if self.achievement_store.error:
                     self.player._set_message(self.achievement_store.error)
 
-            render_start = perf_counter()
             self.renderer.screen = self.screen
             self.renderer.draw(self.galaxy, self.player, self.paused, self.speed, self.camera, dt)
             self._draw_alliance_notifications(dt)
             if self.save_dialog_visible:
                 self._draw_save_dialog()
             pygame.display.flip()
-            self._render_seconds += (perf_counter() - render_start - self._render_seconds) * 0.2
 
         self.achievement_store.flush()
         pygame.quit()

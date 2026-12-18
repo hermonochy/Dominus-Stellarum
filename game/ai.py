@@ -2,6 +2,7 @@ import random
 from typing import List, Tuple
 
 from . import config
+from .fallibility import Fallibility
 from .galaxy import Galaxy
 from .models import StarSystem
 from .personality import Preferences, clamp
@@ -27,6 +28,8 @@ class AIController:
         self._turn_preferences = None
         self.level_override: dict[int, int] = {}
         self.planner = Planner(self)
+        self.fallibility = Fallibility(self)
+        self.held_since: dict[int, tuple[int | None, float, bool]] = {}
 
     def level(self, empire_id):
         return self.level_override.get(empire_id, config.AI_STRATEGIC_LEVEL)
@@ -73,6 +76,8 @@ class AIController:
         self.think_timer -= config.AI_THINK_INTERVAL
 
         self.galaxy._ai_owned = self.galaxy.ownership_groups()
+        if config.AI_FALLIBILITY > 0.0 or self.fallibility.override:
+            self._track_ownership()
         self.planner.begin_round()
         try:
             for empire in self.galaxy.empires:
@@ -89,6 +94,23 @@ class AIController:
             self.galaxy._ai_owned = None
             self._turn_threats = None
             self._turn_preferences = None
+
+    def _track_ownership(self):
+        now = self.galaxy.sim_time
+        held = self.held_since
+        settled = now - config.FALLIBLE_CONQUEST_REST
+        for system in self.galaxy.systems:
+            entry = held.get(system.id)
+            if entry is None:
+                held[system.id] = (system.owner_id, settled, False)
+            elif entry[0] != system.owner_id:
+                held[system.id] = (system.owner_id, now, entry[0] is not None and system.owner_id is not None)
+
+    def _resting(self, empire_id, system):
+        if self.fallibility.scale(empire_id) <= 0.0:
+            return False
+        entry = self.held_since.get(system.id)
+        return entry is not None and entry[2] and self.galaxy.sim_time - entry[1] < config.FALLIBLE_CONQUEST_REST * self.fallibility.scale(empire_id)
 
     def preferences(self, empire_id):
         if self._turn_preferences is not None and self._turn_preferences[0] == empire_id:
@@ -531,7 +553,7 @@ class AIController:
                 if source.ships < preferences.attack_threshold() * (1.25 - 0.5 * willingness):
                     continue
                 amount = self._attack_amount(source, preferences, config.WORMHOLE_AI_COMMITMENT + 0.2 * willingness, threats.get(source_id, 0.0))
-                defenders = target.ships + inbound.get((target.owner_id, target_id), 0.0) * config.PERSONALITY_INBOUND_ENEMY_WEIGHT
+                defenders = target.ships * self.fallibility.perceived(empire_id, target) + inbound.get((target.owner_id, target_id), 0.0) * config.PERSONALITY_INBOUND_ENEMY_WEIGHT
                 neighbors = [self.galaxy.systems[nid] for nid in self.galaxy.neighbors[target_id]]
                 supported = any(node.owner_id == empire_id for node in neighbors)
                 hostile_force = sum(node.ships for node in neighbors if self.galaxy.diplomacy.hostile(empire_id, node.owner_id))
@@ -580,21 +602,29 @@ class AIController:
             owned.sort(key=lambda system: not any(self.galaxy.systems[nid].owner_id == shared for nid in self.galaxy.neighbors[system.id]))
         threshold = preferences.attack_threshold()
         ratio = preferences.attack_ratio()
+        fall = self.fallibility
+        fallible = fall.scale(empire_id) > 0.0
         for system in owned:
             if expansions >= budget:
                 break
             if system.ships < threshold:
                 continue
+            if fallible and self._resting(empire_id, system):
+                continue
             targets = [nid for nid in neighbors[system.id] if systems[nid].owner_id is None or systems[nid].owner_id in hostile_row]
             if not targets:
                 continue
             amount = self._attack_amount(system, preferences, 0.9, threats.get(system.id, 0.0))
+            if fallible and fall.chance(empire_id, config.FALLIBLE_RECKLESS_CHANCE):
+                amount = max(amount, int(system.ships * config.FALLIBLE_RECKLESS_COMMIT))
             if amount < 1:
                 continue
             candidates = []
             for nid in targets:
                 neighbor = systems[nid]
-                defending_force = neighbor.ships + reinforcements.get(nid, 0.0) * config.PERSONALITY_INBOUND_ENEMY_WEIGHT
+                if fallible and fall.overlooks(empire_id, neighbor):
+                    continue
+                defending_force = (neighbor.ships + reinforcements.get(nid, 0.0) * config.PERSONALITY_INBOUND_ENEMY_WEIGHT) * fall.perceived(empire_id, neighbor)
                 if self.attack_cooldowns.get((empire_id, nid), 0.0) > 0.0 or amount < max(1.0, defending_force * ratio):
                     continue
                 bonus = 0.0
@@ -610,7 +640,10 @@ class AIController:
                     bonus += config.ALLIANCE_TARGET_BONUS
                 score = neighbor.ships - bonus + system.pos.distance_to(neighbor.pos) * 0.1
                 candidates.append((score, nid))
-            for _, nid in sorted(candidates):
+            ordered = sorted(candidates)
+            if fallible and len(ordered) > 1 and fall.chance(empire_id, config.FALLIBLE_IMPULSE_CHANCE):
+                self.rng.shuffle(ordered)
+            for _, nid in ordered:
                 if self.galaxy._launch_exact(system.id, nid, amount):
                     self.attack_cooldowns[empire_id, nid] = config.AI_COOLDOWN * preferences.factor("cooldown")
                     expansions += 1
@@ -649,6 +682,8 @@ class AIController:
             target = systems[target_id]
             if target.owner_id != empire_id:
                 continue
+            if self.fallibility.ignores_threat(empire_id, target_id):
+                continue
             needed = threat * config.AI_MIN_ATTACK_RATIO * preferences.factor("defense") - target.ships - reinforcements.get(target_id, 0.0)
             if needed <= 0:
                 continue
@@ -665,6 +700,8 @@ class AIController:
             for responder_id in responders:
                 responder = systems[responder_id]
                 amount = int(min(responder.ships - preferences.reserve(config.AI_REAR_GUARD_MAX), responder.ships * min(0.9, config.AI_REAR_SEND_PERCENT / 100.0 * preferences.factor("defense"))))
+                if self.fallibility.scale(empire_id) > 0.0:
+                    amount = int(amount * self.fallibility.partial(empire_id))
                 if target_id in exposed or direct:
                     amount = min(amount, max(0, int(needed + 0.999)))
                 if amount < 1:
@@ -685,7 +722,7 @@ class AIController:
         attackers = [
             system
             for sid in sorted(self.galaxy.neighbors.get(blitz_target, ()))
-            if (system := self.galaxy.systems[sid]).owner_id == empire_id
+            if (system := self.galaxy.systems[sid]).owner_id == empire_id and not self._resting(empire_id, system)
         ]
         if not attackers or not self.galaxy.diplomacy.can_target(empire_id, target.owner_id):
             self.blitz_target[empire_id] = None
@@ -697,7 +734,7 @@ class AIController:
         wave = max(1, round(config.AI_BLITZ_WAVE_SIZE * preferences.factor("concentration")))
         selected = sorted(attackers, key=lambda system: amounts[system.id], reverse=True)[:wave]
         total_available = sum(amounts[system.id] for system in selected)
-        if total_available < target.ships * max(1.05, config.AI_BLITZ_LOCAL_RATIO * preferences.factor("attack_ratio")):
+        if total_available < target.ships * self.fallibility.perceived(empire_id, target) * max(1.05, config.AI_BLITZ_LOCAL_RATIO * preferences.factor("attack_ratio")):
             return
 
         launched = 0
@@ -765,7 +802,11 @@ class AIController:
                 preferred or front_lines,
                 key=lambda fid: system.pos.distance_to(self.galaxy.systems[fid].pos) - defense_priority[fid],
             )
+            if self.fallibility.chance(empire_id, config.FALLIBLE_SCATTER_CHANCE):
+                nearest_front = self.rng.choice(sorted(front_lines))
             amount = int(excess * min(0.9, config.AI_REAR_SEND_PERCENT / 100.0 * preferences.factor("concentration")))
+            if self.fallibility.scale(empire_id) > 0.0:
+                amount = int(amount * self.fallibility.partial(empire_id))
             if amount < 1:
                 continue
             route = self.galaxy._safe_route(system.id, nearest_front, empire_id, temporary=False)
@@ -889,5 +930,5 @@ class AIController:
                     for nid in self.galaxy.neighbors[strongest.id]
                     if self.galaxy.systems[nid].owner_id == empire_id
                 )
-                if local_force >= strongest.ships * max(1.1, config.AI_BLITZ_POWER_RATIO * preferences.factor("attack_ratio")):
+                if local_force >= strongest.ships * self.fallibility.perceived(empire_id, strongest) * max(1.1, config.AI_BLITZ_POWER_RATIO * preferences.factor("attack_ratio")):
                     self.blitz_target[empire_id] = strongest.id

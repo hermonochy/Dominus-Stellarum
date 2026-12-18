@@ -283,7 +283,8 @@ class Galaxy:
         self._refresh_owner_version()
         yield
         self._update_happiness(dt)
-        self._update_rebellions(dt)
+        yield
+        yield from self._update_rebellions_iter(dt)
         self._update_empire_status()
         yield
         self.diplomacy.flush()
@@ -1306,10 +1307,11 @@ class Galaxy:
         hostile_owners = _HostileRows(self.diplomacy)
         slice_counter = 0
         candidate_ids = self._combat_candidate_ids()
+        yield
         systems_to_scan = self.systems if candidate_ids is None else [self.systems[i] for i in candidate_ids]
         for system in systems_to_scan:
             slice_counter += 1
-            if slice_counter & 127 == 0:
+            if slice_counter & 31 == 0:
                 yield
             if system.owner_id is None or system.ships <= config.COMBAT_MIN_SHIPS:
                 continue
@@ -1344,7 +1346,7 @@ class Galaxy:
                     longest_system_range = reach
         for fleet in self.fleets:
             slice_counter += 1
-            if slice_counter & 127 == 0:
+            if slice_counter & 31 == 0:
                 yield
             if fleet.is_missile or fleet.wormhole_duration:
                 continue
@@ -1458,6 +1460,10 @@ class Galaxy:
             empire.happiness = max(0.0, min(config.HAPPINESS_MAX, empire.happiness))
 
     def _update_rebellions(self, dt: float) -> None:
+        for _ in self._update_rebellions_iter(dt):
+            pass
+
+    def _update_rebellions_iter(self, dt: float):
         self.rebellion_timer += dt
         if self.rebellion_timer < config.REBELLION_CHECK_INTERVAL:
             return
@@ -1471,6 +1477,7 @@ class Galaxy:
             if empire.happiness >= config.HAPPINESS_REBELLION_THRESHOLD:
                 continue
             self._check_empire_unrest(empire)
+            yield
 
     def _check_empire_unrest(self, empire: Empire) -> None:
         severity = (config.HAPPINESS_REBELLION_THRESHOLD - empire.happiness) / config.HAPPINESS_REBELLION_THRESHOLD
