@@ -377,9 +377,11 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         preset["WORMHOLE_DIFFICULTY"] = difficulty
     if "WORMHOLE_DIFFICULTY" not in state.get("config_values", {}):
         config.WORMHOLE_DIFFICULTY = next((name for name, preset in config.DIFFICULTY_PRESETS.items()
-            if all(getattr(config, key, None) == value for key, value in preset.items() if key not in ("WORMHOLE_DIFFICULTY", "AI_STRATEGIC_LEVEL", "AI_FALLIBILITY"))), "Normal")
+            if all(getattr(config, key, None) == value for key, value in preset.items() if key not in ("WORMHOLE_DIFFICULTY", "AI_STRATEGIC_LEVEL", "AI_FALLIBILITY", "NUCLEAR_ENABLED"))), "Normal")
     if "AI_STRATEGIC_LEVEL" not in state.get("config_values", {}):
         config.AI_STRATEGIC_LEVEL = config.DIFFICULTY_PRESETS.get(config.WORMHOLE_DIFFICULTY, {}).get("AI_STRATEGIC_LEVEL", 0)
+    if "NUCLEAR_ENABLED" not in state.get("config_values", {}):
+        config.NUCLEAR_ENABLED = config.DIFFICULTY_PRESETS.get(config.WORMHOLE_DIFFICULTY, {}).get("NUCLEAR_ENABLED", True)
     if "AI_FALLIBILITY" not in state.get("config_values", {}):
         config.AI_FALLIBILITY = config.DIFFICULTY_PRESETS.get(config.WORMHOLE_DIFFICULTY, {}).get("AI_FALLIBILITY", 0.0)
 

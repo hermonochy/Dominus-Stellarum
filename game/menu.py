@@ -141,7 +141,7 @@ HELP_CONTENT = [
 
     ("heading", "NUCLEAR WARFARE"),
     ("text", "Nuclear missiles launch from your capital only, so your command ship must be docked before you can arm a strike. Press N, then right-click an enemy system to launch. The missile annihilates every ship and garrison within its blast radius and permanently scars production."),
-    ("text", "Both launcher and victim suffer stability penalties, and empires worldwide observe launch cooldowns. Systems recently struck are briefly protected. Hidden nuclear depots scattered across the galaxy grant extra missiles when captured — including to you."),
+    ("text", "Both launcher and victim suffer stability penalties, and empires worldwide observe launch cooldowns. Systems recently struck are briefly protected. Hidden nuclear depots scattered across the galaxy grant extra missiles when captured — including to you. Nuclear weapons do not exist on Easy."),
     ("gap", ""),
 
     ("heading", "STABILITY, REVOLTS AND BETRAYALS"),

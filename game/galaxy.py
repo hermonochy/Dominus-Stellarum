@@ -190,6 +190,8 @@ class Galaxy:
             self._claim_depots(system, empire_id)
 
     def _place_nuclear_depots(self, layout=None) -> None:
+        if not config.NUCLEAR_ENABLED:
+            return
         if layout is not None and layout.nuclear_depots is not None:
             for sid, count in layout.nuclear_depots.items():
                 self.systems[self._layout_index[sid]].hidden_nukes = count
@@ -300,6 +302,8 @@ class Galaxy:
         for empire_id, source_index in enumerate(self._active_empire_indices):
             spec = layout.empire_spec(source_index)
             name, color, missiles, happiness = spec.name, spec.color, spec.missiles, spec.happiness
+            if not config.NUCLEAR_ENABLED:
+                missiles = 0
             self.empires.append(
                 Empire(
                     id=empire_id,
@@ -480,6 +484,8 @@ class Galaxy:
         return any(f.is_missile and f.target_id == system_id for f in self.fleets)
 
     def launch_player_nuclear(self, target_id: int) -> tuple[bool, str]:
+        if not config.NUCLEAR_ENABLED:
+            return False, "Nuclear weapons are disabled on this difficulty."
         empire = self.empires[config.PLAYER_ID]
         if not self.command.can_order(config.PLAYER_ID) or self.player_succession_complete:
             return False, "Your command is disabled."
@@ -527,6 +533,8 @@ class Galaxy:
         return True, f"Nuclear missile launched at {target.name}."
 
     def _launch_nuclear(self, source_id: int, target_id: int, ignore_cooldown: bool = False) -> bool:
+        if not config.NUCLEAR_ENABLED:
+            return False
         source = self.systems[source_id]
         if source.owner_id is None or not self.command.can_order(source.owner_id):
             return False

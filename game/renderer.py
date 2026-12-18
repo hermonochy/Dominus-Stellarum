@@ -1317,7 +1317,7 @@ class Renderer:
         player_escorts = int(player_empire.escorts)
         mood, mood_color = self._happiness_label(player_empire.happiness)
         stats = self.small_font.render(
-            f"{'Former empire' if galaxy.player_succession_complete else 'Your empire'}: {player_systems} systems    Ships: {player_ships}    Missiles: {player_missiles}    Escorts: {player_escorts}",
+            f"{'Former empire' if galaxy.player_succession_complete else 'Your empire'}: {player_systems} systems    Ships: {player_ships}{f'    Missiles: {player_missiles}' if config.NUCLEAR_ENABLED else ''}    Escorts: {player_escorts}",
             True,
             player_empire.color,
         )

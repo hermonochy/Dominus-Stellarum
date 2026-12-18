@@ -423,6 +423,10 @@ class PlayerController:
             self._set_message("Nuclear strike disarmed.")
             return
 
+        if not config.NUCLEAR_ENABLED:
+            self._set_message("Nuclear weapons are disabled on this difficulty.")
+            return
+
         if self.galaxy.command.capital(config.PLAYER_ID) is None:
             self._set_message("Your command ship must be docked at your capital to launch nuclear missiles.")
             return

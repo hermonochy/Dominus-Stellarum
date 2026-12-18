@@ -165,7 +165,7 @@ class AIController:
 
     def _consider_nuclear_launch(self, empire_id: int) -> None:
         empire = self.galaxy.empires[empire_id]
-        if empire.missiles_remaining <= 0:
+        if not config.NUCLEAR_ENABLED or empire.missiles_remaining <= 0:
             return
         if self.nuclear_lockouts.get(empire_id, 0.0) > 0.0:
             return
@@ -247,7 +247,7 @@ class AIController:
 
     def _consider_spite_launch(self, empire_id: int) -> None:
         empire = self.galaxy.empires[empire_id]
-        if empire.missiles_remaining <= 0:
+        if not config.NUCLEAR_ENABLED or empire.missiles_remaining <= 0:
             return
         if self.nuclear_lockouts.get(empire_id, 0.0) > 0.0:
             return

@@ -383,8 +383,9 @@ class EmpirePopup:
             f"Systems: {systems}",
             f"Ships: {ships}",
             f"Strength: {strength:,}",
-            f"Missiles: {missiles}",
         ]
+        if config.NUCLEAR_ENABLED:
+            stats_segments.append(f"Missiles: {missiles}")
         if show_escorts:
             stats_segments.append(f"Escorts: {escort_count}")
 
