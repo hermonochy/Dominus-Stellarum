@@ -748,6 +748,19 @@ class GameApp:
     def _decrease_speed(self):
         self.speed_index = max(0, self.speed_index - 1)
 
+    def _focus_start_system(self):
+        home_id = self.galaxy.command.capital(config.PLAYER_ID)
+        if home_id is None:
+            home_id = next((system.id for system in self.galaxy.systems if system.owner_id == config.PLAYER_ID), None)
+        if home_id is None:
+            self.camera['zoom'] = 1.0
+            home = pygame.Vector2(config.GALAXY_CENTER_X, config.GALAXY_CENTER_Y)
+        else:
+            self.camera['zoom'] = config.CAMERA_START_ZOOM
+            home = self.galaxy.systems[home_id].pos
+        self.camera['offset_x'] = self.screen.get_width() / 2 - home.x * self.camera['zoom']
+        self.camera['offset_y'] = self.screen.get_height() / 2 - home.y * self.camera['zoom']
+
     def _new_game(self, galaxy=None):
         self.renderer.popup.close()
         self.renderer.empire_scroll = 0
@@ -762,6 +775,4 @@ class GameApp:
         self.alliance_request_rects = {}
         self.paused = False
         self.speed_index = config.DEFAULT_SPEED_INDEX
-        self.camera['zoom'] = 1.0
-        self.camera['offset_x'] = self.screen.get_width() // 2 - config.GALAXY_CENTER_X
-        self.camera['offset_y'] = self.screen.get_height() // 2 - config.GALAXY_CENTER_Y
+        self._focus_start_system()

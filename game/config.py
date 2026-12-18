@@ -11,8 +11,19 @@ SIM_CATCHUP_GAIN = 0.5
 
 CAMERA_ZOOM_MIN = 0.05
 CAMERA_ZOOM_MAX = 8.0
+CAMERA_START_ZOOM = 2.5
 CAMERA_ZOOM_SENSITIVITY = 0.15
 CAMERA_PAN_SENSITIVITY = 0.5
+
+SIM_SPEEDS = [1.0, 2.0, 4.0, 8.0, 16.0]
+DEFAULT_SPEED_INDEX = SIM_SPEEDS.index(1.0)
+
+DEFAULT_SEND_PERCENT = 50
+SEND_PERCENT_STEP = 10
+MIN_SEND_PERCENT = 10
+MAX_SEND_PERCENT = 100
+
+DEFAULT_DIFFICULTY_INDEX = 1
 
 BOTTOM_BAR_MIN_HEIGHT = 96
 BAR_DRAG_TOLERANCE = 25
@@ -290,10 +301,35 @@ EXPLOSION_DURATION = 3.6
 SHAKE_DURATION = 1.35
 SHAKE_INTENSITY = 19
 
-DEFAULT_SEND_PERCENT = 50
-SEND_PERCENT_STEP = 10
-MIN_SEND_PERCENT = 10
-MAX_SEND_PERCENT = 100
+
+DIPLOMACY_DEFAULT_RELATION = -20.0
+DIPLOMACY_AGGRESSION_FLOOR = -10.0
+DIPLOMACY_REBEL_PARENT_RELATION = -100.0
+DIPLOMACY_MILITARY_WEIGHT = 1.0
+DIPLOMACY_TERRITORY_WEIGHT = 0.8
+DIPLOMACY_AI_STALEMATE_DELAY = 60.0
+
+ALLIANCE_THRESHOLD = 90.0
+ALLIANCE_RELATION = 98.0
+ALLIANCE_END_RELATION = 35.0
+ALLIANCE_FORM_RATIO = 1.25
+ALLIANCE_FORM_COMBINED_RATIO = 0.60
+ALLIANCE_END_RATIO = 1.05
+ALLIANCE_END_COMBINED_RATIO = 0.48
+ALLIANCE_MILITARY_WEIGHT = 0.65
+ALLIANCE_TERRITORY_WEIGHT = 0.35
+ALLIANCE_MIN_RELATION = -75.0
+ALLIANCE_REQUEST_SCORE = 0.40
+ALLIANCE_ACCEPT_SCORE = 0.38
+ALLIANCE_CHECK_INTERVAL = 2.0
+ALLIANCE_ACCESS_GRACE = 30.0
+ALLIANCE_RETRY_DELAY = 120.0
+ALLIANCE_TARGET_BONUS = 40.0
+ALLIANCE_SCORE_PRESSURE = 0.45
+ALLIANCE_SCORE_TRUST = 0.20
+ALLIANCE_SCORE_OPPOSITION = 0.15
+ALLIANCE_SCORE_PERSONALITY = 0.20
+
 
 WORMHOLE_DIFFICULTY = "Normal"
 WORMHOLE_PRESETS = {
@@ -317,8 +353,64 @@ WORMHOLE_FORMING_COLOR = (168, 125, 255)
 WORMHOLE_ACTIVE_COLOR = (82, 231, 244)
 WORMHOLE_CLOSING_COLOR = (255, 169, 85)
 
-SIM_SPEEDS = [1.0, 2.0, 4.0, 8.0, 16.0]
-DEFAULT_SPEED_INDEX = SIM_SPEEDS.index(1.0)
+
+PERSONALITY_ATTRIBUTES = (
+    "aggression", "expansionism", "opportunism", "defensiveness",
+    "risk_tolerance", "diplomatic_tendency", "nuclear_aggression",
+    "military_concentration", "strategic_patience",
+)
+
+PERSONALITY_GENERATED_RANGE = (20, 80)
+PERSONALITY_REBEL_VARIATION = 18
+PERSONALITY_REBEL_BIAS = {"aggression": 8, "opportunism": 8, "strategic_patience": -5}
+PERSONALITY_WEIGHTS = {
+    "attack_threshold": {"aggression": -0.18, "expansionism": -0.12, "strategic_patience": 0.18},
+    "attack_ratio": {"risk_tolerance": -0.20, "aggression": -0.06, "strategic_patience": 0.12},
+    "reserve": {"defensiveness": 0.45, "strategic_patience": 0.20, "aggression": -0.12},
+    "commitment": {"aggression": 0.07, "risk_tolerance": 0.06, "defensiveness": -0.14, "strategic_patience": -0.06},
+    "expansion_budget": {"expansionism": 0.55, "strategic_patience": -0.20},
+    "cooldown": {"aggression": -0.20, "expansionism": -0.20, "strategic_patience": 0.30},
+    "neutral_priority": {"expansionism": 0.65, "diplomatic_tendency": 0.35, "aggression": -0.30},
+    "defense": {"defensiveness": 0.45, "strategic_patience": 0.15},
+    "concentration": {"military_concentration": 0.65, "strategic_patience": 0.20},
+    "massing_surplus": {"strategic_patience": 0.35, "military_concentration": -0.15},
+    "massing_readiness": {"strategic_patience": 0.30, "risk_tolerance": -0.15},
+    "nuclear_chance": {"nuclear_aggression": 0.85},
+    "nuclear_deliberation": {"nuclear_aggression": -0.45, "strategic_patience": 0.20},
+    "war_delay": {"aggression": -0.30, "diplomatic_tendency": 0.50, "strategic_patience": 0.20},
+    "command_protection": {"defensiveness": 0.40, "risk_tolerance": -0.15, "strategic_patience": 0.15},
+}
+
+PERSONALITY_MIN_ATTACK_RATIO = 1.05
+PERSONALITY_MIN_COMMITMENT = 0.50
+PERSONALITY_MAX_COMMITMENT = 0.95
+PERSONALITY_UNREST_RESERVE = 12.0
+PERSONALITY_UNREST_CAUTION = 0.35
+PERSONALITY_OPPORTUNITY_BONUS = 24.0
+PERSONALITY_NEUTRAL_BONUS = 12.0
+PERSONALITY_WAR_OPPORTUNITY_RATIO = 1.65
+PERSONALITY_WAR_RELATION_COST = 0.8
+PERSONALITY_NUCLEAR_STAGING_PENALTY = 0.55
+
+PERSONALITY_DEFECTION_MEMORY = 120.0
+PERSONALITY_DEFECTION_PRIORITY = 20.0
+PERSONALITY_BORDER_RESERVE_FRACTION = 0.25
+PERSONALITY_HOSTILE_RESERVE_FRACTION = 0.12
+PERSONALITY_MAX_BORDER_RESERVE_FRACTION = 0.45
+PERSONALITY_OPPORTUNISTIC_WAR_AGGRESSION = 65
+PERSONALITY_OPPORTUNISTIC_WAR_DIPLOMACY = 65
+PERSONALITY_OPPORTUNISTIC_WAR_UNREST = 0.4
+PERSONALITY_DEFENSE_FIRST_THRESHOLD = 65
+PERSONALITY_COMMAND_NUCLEAR_PENALTY = 1000.0
+PERSONALITY_MASSING_CHANCE_SCALE = 0.35
+PERSONALITY_FRONT_REINFORCE_BONUS = 120.0
+PERSONALITY_LAST_STAND_POWER_RATIO = 2.0
+PERSONALITY_INBOUND_ENEMY_WEIGHT = 0.5
+
+ACHIEVEMENT_LOW_SHIPS = 10
+ACHIEVEMENT_HUBRIS_SHARE = 0.90
+ACHIEVEMENT_HUBRIS_LOSS = 0.90
+ACHIEVEMENT_ENEMY_SHARE = 0.95
 
 DIFFICULTY_PRESETS = {
     "Easy": {
@@ -427,10 +519,7 @@ DIFFICULTY_PRESETS = {
     },
 }
 
-DEFAULT_DIFFICULTY_INDEX = 1
-
 EMPIRES = [
-
     ["Terran Empire", (70, 170, 255), 0, 70],
     ["Crimson Dominion", (240, 80, 80), 0, 35],
     ["Emerald Empire", (90, 215, 125), 0, 85],
@@ -468,41 +557,9 @@ DIPLOMACY_INITIAL_MATRIX = (
     (-15, -35, -10, -20, -25, -35, -10, -15, 100, -40),
     (-65, -45, -45, -50, -45, -50, -45, -35, -40, 100),
 )
-DIPLOMACY_DEFAULT_RELATION = -20.0
-DIPLOMACY_AGGRESSION_FLOOR = -10.0
-DIPLOMACY_REBEL_PARENT_RELATION = -100.0
-DIPLOMACY_MILITARY_WEIGHT = 1.0
-DIPLOMACY_TERRITORY_WEIGHT = 0.8
-DIPLOMACY_AI_STALEMATE_DELAY = 60.0
 
-ALLIANCE_THRESHOLD = 90.0
-ALLIANCE_RELATION = 98.0
-ALLIANCE_END_RELATION = 35.0
-ALLIANCE_FORM_RATIO = 1.25
-ALLIANCE_FORM_COMBINED_RATIO = 0.60
-ALLIANCE_END_RATIO = 1.05
-ALLIANCE_END_COMBINED_RATIO = 0.48
-ALLIANCE_MILITARY_WEIGHT = 0.65
-ALLIANCE_TERRITORY_WEIGHT = 0.35
-ALLIANCE_MIN_RELATION = -75.0
-ALLIANCE_REQUEST_SCORE = 0.40
-ALLIANCE_ACCEPT_SCORE = 0.38
-ALLIANCE_CHECK_INTERVAL = 2.0
-ALLIANCE_ACCESS_GRACE = 30.0
-ALLIANCE_RETRY_DELAY = 120.0
-ALLIANCE_TARGET_BONUS = 40.0
-ALLIANCE_SCORE_PRESSURE = 0.45
-ALLIANCE_SCORE_TRUST = 0.20
-ALLIANCE_SCORE_OPPOSITION = 0.15
-ALLIANCE_SCORE_PERSONALITY = 0.20
-
-PERSONALITY_ATTRIBUTES = (
-    "aggression", "expansionism", "opportunism", "defensiveness",
-    "risk_tolerance", "diplomatic_tendency", "nuclear_aggression",
-    "military_concentration", "strategic_patience",
-)
 PERSONALITY_PROFILES = {
-    "Terran Empire":        (60, 70, 60, 55, 55, 80, 35, 55, 50),
+    "Terran Empire":       (60, 70, 60, 55, 55, 80, 35, 55, 50),
     "Crimson Dominion":    (95, 80, 55, 35, 80, 35, 65, 75, 20),
     "Emerald Empire":      (25, 55, 45, 90, 30, 80, 20, 60, 90),
     "Hand of the Void":    (40, 20, 80, 65, 45, 40, 75, 85, 85),
@@ -513,53 +570,3 @@ PERSONALITY_PROFILES = {
     "Ember Coalition":     (75, 70, 80, 45, 85, 65, 45, 65, 25),
     "Sons of Purity":      (85, 55, 35, 85, 60, 20, 95, 80, 90),
 }
-PERSONALITY_GENERATED_RANGE = (20, 80)
-PERSONALITY_REBEL_VARIATION = 18
-PERSONALITY_REBEL_BIAS = {"aggression": 8, "opportunism": 8, "strategic_patience": -5}
-PERSONALITY_WEIGHTS = {
-    "attack_threshold": {"aggression": -0.18, "expansionism": -0.12, "strategic_patience": 0.18},
-    "attack_ratio": {"risk_tolerance": -0.20, "aggression": -0.06, "strategic_patience": 0.12},
-    "reserve": {"defensiveness": 0.45, "strategic_patience": 0.20, "aggression": -0.12},
-    "commitment": {"aggression": 0.07, "risk_tolerance": 0.06, "defensiveness": -0.14, "strategic_patience": -0.06},
-    "expansion_budget": {"expansionism": 0.55, "strategic_patience": -0.20},
-    "cooldown": {"aggression": -0.20, "expansionism": -0.20, "strategic_patience": 0.30},
-    "neutral_priority": {"expansionism": 0.65, "diplomatic_tendency": 0.35, "aggression": -0.30},
-    "defense": {"defensiveness": 0.45, "strategic_patience": 0.15},
-    "concentration": {"military_concentration": 0.65, "strategic_patience": 0.20},
-    "massing_surplus": {"strategic_patience": 0.35, "military_concentration": -0.15},
-    "massing_readiness": {"strategic_patience": 0.30, "risk_tolerance": -0.15},
-    "nuclear_chance": {"nuclear_aggression": 0.85},
-    "nuclear_deliberation": {"nuclear_aggression": -0.45, "strategic_patience": 0.20},
-    "war_delay": {"aggression": -0.30, "diplomatic_tendency": 0.50, "strategic_patience": 0.20},
-    "command_protection": {"defensiveness": 0.40, "risk_tolerance": -0.15, "strategic_patience": 0.15},
-}
-PERSONALITY_MIN_ATTACK_RATIO = 1.05
-PERSONALITY_MIN_COMMITMENT = 0.50
-PERSONALITY_MAX_COMMITMENT = 0.95
-PERSONALITY_UNREST_RESERVE = 12.0
-PERSONALITY_UNREST_CAUTION = 0.35
-PERSONALITY_OPPORTUNITY_BONUS = 24.0
-PERSONALITY_NEUTRAL_BONUS = 12.0
-PERSONALITY_WAR_OPPORTUNITY_RATIO = 1.65
-PERSONALITY_WAR_RELATION_COST = 0.8
-PERSONALITY_NUCLEAR_STAGING_PENALTY = 0.55
-
-PERSONALITY_DEFECTION_MEMORY = 120.0
-PERSONALITY_DEFECTION_PRIORITY = 20.0
-PERSONALITY_BORDER_RESERVE_FRACTION = 0.25
-PERSONALITY_HOSTILE_RESERVE_FRACTION = 0.12
-PERSONALITY_MAX_BORDER_RESERVE_FRACTION = 0.45
-PERSONALITY_OPPORTUNISTIC_WAR_AGGRESSION = 65
-PERSONALITY_OPPORTUNISTIC_WAR_DIPLOMACY = 65
-PERSONALITY_OPPORTUNISTIC_WAR_UNREST = 0.4
-PERSONALITY_DEFENSE_FIRST_THRESHOLD = 65
-PERSONALITY_COMMAND_NUCLEAR_PENALTY = 1000.0
-PERSONALITY_MASSING_CHANCE_SCALE = 0.35
-PERSONALITY_FRONT_REINFORCE_BONUS = 120.0
-PERSONALITY_LAST_STAND_POWER_RATIO = 2.0
-PERSONALITY_INBOUND_ENEMY_WEIGHT = 0.5
-
-ACHIEVEMENT_LOW_SHIPS = 10
-ACHIEVEMENT_HUBRIS_SHARE = 0.90
-ACHIEVEMENT_HUBRIS_LOSS = 0.90
-ACHIEVEMENT_ENEMY_SHARE = 0.95
