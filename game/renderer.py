@@ -1,6 +1,7 @@
 import math
 import random
 import threading
+from functools import lru_cache
 import pygame
 
 from . import config
@@ -9,6 +10,160 @@ from .combat import gun_range, escort_range
 from .galaxy import Galaxy
 from .player import PlayerController
 from .popup import EmpirePopup
+
+class NuclearAlert:
+    def __init__(self):
+        self._sample_key = None
+        self._alerts = []
+        self._edge_size = None
+        self._edge = None
+
+    @staticmethod
+    @lru_cache(maxsize=12)
+    def _font(size):
+        return pygame.font.Font(None, size)
+
+    @classmethod
+    @lru_cache(maxsize=256)
+    def _text(cls, size, text, color):
+        return cls._font(size).render(text, True, color)
+
+    def _sample(self, galaxy, missiles):
+        key = (id(galaxy), int(galaxy.sim_time * 4), tuple(m.id for m in missiles))
+        if key == self._sample_key:
+            return
+        self._sample_key = key
+        self._alerts = []
+        radius = config.NUCLEAR_EFFECT_RADIUS
+        for missile in missiles:
+            target = galaxy.systems[missile.target_id]
+            nodes = [n for n in galaxy._nearby_systems(target.pos, radius)
+                     if n.owner_id == config.PLAYER_ID and n.pos.distance_squared_to(target.pos) < radius * radius]
+            ships = sum(n.ships for n in nodes)
+            if config.NUCLEAR_KILLS_FLEETS:
+                ships += sum(f.ships for f in galaxy.fleets if f.owner_id == config.PLAYER_ID
+                             and not f.is_missile and not f.wormhole_duration
+                             and f.position.distance_squared_to(target.pos) < radius * radius)
+            self._alerts.append((missile.id, missile.owner_id, target.id, tuple(n.id for n in nodes), int(ships)))
+
+    @staticmethod
+    def _eta(galaxy, missile):
+        if missile.wormhole_retry_at > galaxy.sim_time:
+            return None
+        total = 0.0
+        speed = config.FLEET_SPEED * config.NUCLEAR_MISSILE_SPEED_MULT
+        for i in range(missile.route_index, len(missile.route)):
+            a, b = missile.route[i - 1:i + 1]
+            if i == missile.route_index and missile.wormhole_duration:
+                duration = missile.wormhole_duration
+            elif galaxy.wormholes.edge(a, b) is not None and (i != missile.route_index or missile.segment_progress <= 0):
+                duration = galaxy.wormholes.travel_time
+            elif b not in galaxy.travel_neighbors.get(a, ()) and (i != missile.route_index or missile.segment_progress <= 0):
+                return None
+            else:
+                duration = max(1.0, galaxy.systems[a].pos.distance_to(galaxy.systems[b].pos)) / speed
+            total += duration * (max(0.0, 1 - missile.segment_progress) if i == missile.route_index else 1)
+        return math.ceil(total)
+
+    def draw_map(self, screen, galaxy, camera, phase):
+        missiles = [f for f in galaxy.fleets if f.is_missile]
+        self._sample(galaxy, missiles)
+        if not missiles:
+            return
+        zoom = camera['zoom']
+        def point(pos):
+            return (int(pos.x * zoom + camera['offset_x']), int(pos.y * zoom + camera['offset_y']))
+        threatened = {a[0]: a[3] for a in self._alerts}
+        pulse = (1 + math.sin(phase * 4)) / 2
+        radius = max(3, int(config.NUCLEAR_EFFECT_RADIUS * zoom))
+        for missile in missiles:
+            target = galaxy.systems[missile.target_id]
+            x, y = point(target.pos)
+            own = missile.owner_id == config.PLAYER_ID
+            color = (190, 65, 75) if own else (255, int(55 + 55 * pulse), 65)
+            bounds = pygame.Rect(x-radius, y-radius, radius*2, radius*2)
+            if bounds.colliderect(screen.get_rect()):
+                for i in range(24):
+                    angle = i * math.tau / 24
+                    if not own:
+                        pygame.draw.arc(screen, (100, 24, 35), bounds.inflate(6, 6), angle, angle + .19, 5)
+                    pygame.draw.arc(screen, color, bounds, angle, angle + .19, 2)
+                pygame.draw.circle(screen, color, (x, y), 13, 2)
+                for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    pygame.draw.line(screen, color, (x+dx*6, y+dy*6), (x+dx*19, y+dy*19), 2)
+                label = self._text(20, target.name, (255, 235, 235))
+                rect = label.get_rect(midbottom=(x, y-20)).inflate(12, 6)
+                pygame.draw.rect(screen, (36, 8, 15), rect, border_radius=4)
+                pygame.draw.rect(screen, color, rect, 1, border_radius=4)
+                screen.blit(label, label.get_rect(center=rect.center))
+            for node_id in threatened.get(missile.id, ()):
+                p = point(galaxy.systems[node_id].pos)
+                if screen.get_rect().inflate(20, 20).collidepoint(p):
+                    pygame.draw.circle(screen, color, p, 8, 2)
+
+    def draw_hud(self, screen, galaxy, phase):
+        if not self._alerts:
+            return
+        w, h = screen.get_size()
+        missiles = {f.id: f for f in galaxy.fleets if f.is_missile}
+        active = [(self._eta(galaxy, missiles[a[0]]), a) for a in self._alerts if a[0] in missiles]
+        if not active:
+            return
+        incoming = [item for item in active if item[1][1] != config.PLAYER_ID]
+        outgoing = [item for item in active if item[1][1] == config.PLAYER_ID]
+        pulse = (1 + math.sin(phase * 4)) / 2
+        if incoming:
+            if self._edge_size != (w, h):
+                self._edge_size = (w, h)
+                self._edge = pygame.Surface((w, h), pygame.SRCALPHA)
+                for i in range(min(32, w//2, h//2)):
+                    pygame.draw.rect(self._edge, (255, 15, 35, int(115*(1-i/32)**2)), (i, i, w-2*i, h-2*i), 1)
+            self._edge.set_alpha(int(145+110*pulse))
+            screen.blit(self._edge, (0, 0))
+        def priority(item):
+            eta, alert = item
+            return (not bool(alert[3] or alert[4]), eta if eta is not None else math.inf)
+        bottom = config.TOP_BAR_HEIGHT+8
+        if incoming:
+            eta, alert = min(incoming, key=priority)
+            bottom = self._draw_panel(screen, galaxy, pulse, eta, alert, len(incoming), bottom, False)
+        if outgoing:
+            eta, alert = min(outgoing, key=priority)
+            self._draw_panel(screen, galaxy, pulse, eta, alert, len(outgoing), bottom, True)
+
+    def _draw_panel(self, screen, galaxy, pulse, eta, alert, count, top, own):
+        w, h = screen.get_size()
+        _, owner, target, nodes, ships = alert
+        scale = max(.45, min(1.25, w/1280, h/800))
+        panel = pygame.Rect(0, top, min(w-12, int((440 if own else 650)*scale)), int((112 if own else 142)*scale))
+        panel.centerx = w//2
+        color = (255, int(65+65*pulse), 75)
+        if own:
+            color = (190, 65, 75)
+        else:
+            for i in (12, 8, 4):
+                pygame.draw.rect(screen, (65, 13, 25), panel.inflate(i, i), 2, border_radius=14)
+        pygame.draw.rect(screen, (30, 12, 19) if own else (27, 7, 15), panel, border_radius=12)
+        pygame.draw.rect(screen, color, panel, 2, border_radius=12)
+        countdown = 'Impact ETA unavailable' if eta is None else f'Estimated impact in {eta//3600:02d}:{eta//60%60:02d}:{eta%60:02d}'
+        lines = [(30, 'NUCLEAR LAUNCH DETECTED', (255, 205, 205)),
+                 (23, f'{galaxy.empires[owner].name} > {galaxy.systems[target].name}', (255, 230, 230)),
+                 (23, f'{len(nodes)} of your systems and {ships:,} ships threatened' if nodes or ships else 'Your empire is not threatened', color),
+                 (22, countdown + (f'  |  +{count-1} alerts' if count>1 else ''), (255, 245, 245))]
+        if own:
+            lines = [(20, 'Nuclear missile launched', color),
+                     (18, f'Target: {galaxy.systems[target].name}', (220, 180, 185)),
+                     (18, f'WARNING: {len(nodes)} of your systems and {ships:,} ships threatened' if nodes or ships else 'Your empire is not threatened', (255, 100, 110) if nodes or ships else (220, 180, 185)),
+                     (17, countdown + (f'  |  +{count-1} launches' if count>1 else ''), (190, 190, 195))]
+        for index, (size, text, tint) in enumerate(lines):
+            size = max(10, int(size*scale))
+            label = self._text(size, text, tint)
+            while label.get_width() > panel.width-16 and size > 10:
+                size -= 1
+                label = self._text(size, text, tint)
+            screen.blit(label, label.get_rect(center=(panel.centerx, panel.y+int(((17+index*25) if own else (23+index*31))*scale))))
+        return panel.bottom + 10
+
 
 class Renderer:
     RANGE_CULL_MARGIN = 60
@@ -50,6 +205,7 @@ class Renderer:
         self._reachable_revision = -1
         self._reachable_counts: dict[int, int] = {}
         self.popup = EmpirePopup()
+        self.nuclear_alert = NuclearAlert()
         self.shake_timer = 0.0
         self.shake_intensity = 0.0
         self.warn_flash_phase = 0.0
@@ -131,7 +287,7 @@ class Renderer:
         self._draw_combat_shots(galaxy, shake_camera)
         self._draw_combat_impacts(galaxy, shake_camera)
         self._draw_explosions(galaxy, shake_camera)
-        self._draw_missile_warnings(galaxy, shake_camera)
+        self.nuclear_alert.draw_map(self.screen, galaxy, shake_camera, self.warn_flash_phase)
         self._draw_nuke_target_preview(galaxy, player, shake_camera)
         self._draw_top_bar(galaxy, player, paused, speed)
         self._draw_bottom_bar(galaxy, player)
@@ -139,6 +295,7 @@ class Renderer:
         self._draw_camera_info(camera)
         self._draw_message_log(player)
         self._draw_game_state(galaxy)
+        self.nuclear_alert.draw_hud(self.screen, galaxy, self.warn_flash_phase)
         self.popup.draw(self.screen)
 
 
@@ -852,31 +1009,6 @@ class Renderer:
             ly = sy + halo_radius + 5
             self.screen.blit(self._missile_label_bg, (lx - 4, ly - 3))
             self.screen.blit(self._missile_label, (lx, ly))
-
-    def _draw_missile_warnings(self, galaxy, camera) -> None:
-        missiles = [fleet for fleet in galaxy.fleets if fleet.is_missile]
-        if not missiles:
-            return
-
-        zoom = camera['zoom']
-        offset_x = camera['offset_x']
-        offset_y = camera['offset_y']
-
-        for missile in missiles:
-            target = galaxy.systems[missile.target_id]
-            target_x = target.pos.x * zoom + offset_x
-            target_y = target.pos.y * zoom + offset_y
-            ring_radius = int((30 + math.sin(self.warn_flash_phase * 5.0) * 6) * max(1.0, zoom * 0.5))
-            pygame.draw.circle(self.screen, (255, 60, 40), (int(target_x), int(target_y)), ring_radius, 2)
-            cross_half = ring_radius // 2
-            tx = int(target_x)
-            ty = int(target_y)
-            pygame.draw.line(self.screen, (255, 60, 40), (tx - cross_half, ty - cross_half), (tx + cross_half, ty + cross_half), 2)
-            pygame.draw.line(self.screen, (255, 60, 40), (tx - cross_half, ty + cross_half), (tx + cross_half, ty - cross_half), 2)
-            if missile.wormhole_duration:
-                eta = math.ceil((1 - missile.segment_progress) * missile.wormhole_duration)
-                label = self.tiny_font.render(f"NUKE IN WORMHOLE / {eta}s", True, (255, 170, 125))
-                self.screen.blit(label, label.get_rect(midtop=(tx, ty + ring_radius + 3)))
 
     def _draw_nuke_target_preview(self, galaxy, player, camera) -> None:
         if not getattr(player, "nuke_targeting", False):
