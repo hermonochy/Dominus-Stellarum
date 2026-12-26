@@ -195,6 +195,7 @@ def save_game(
         "nuked_grace": galaxy.nuked_grace,
         "pending_messages": galaxy.pending_messages,
         "rebellion_timer": galaxy.rebellion_timer,
+        "original_starts": galaxy.original_starts,
         "casualty_accum": galaxy._casualty_accum,
         "recent_defections": galaxy.recent_defections,
         "prev_owners": galaxy._prev_owners,
@@ -283,6 +284,7 @@ def save_game(
             "escorts": empire.escorts,
             "personality": dict(empire.personality),
             "definition_id": empire.definition_id,
+            "reborn_from": empire.reborn_from,
         })
 
     for system in galaxy.systems:
@@ -478,6 +480,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
             command_losses=int(entry["command_losses"]),
             escorts=float(entry["escorts"]),
             personality=entry.get("personality", {}),
+            reborn_from=entry.get("reborn_from"),
             definition_id=entry.get("definition_id", active_empire_indices[entry["id"]] if entry["id"] < len(active_empire_indices) else None),
         )
         for _, entry in empire_entries
@@ -539,6 +542,12 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     galaxy.nuked_grace = dict(state["nuked_grace"])
     galaxy.pending_messages = list(state["pending_messages"])
     galaxy.rebellion_timer = float(state["rebellion_timer"])
+    galaxy.original_starts = {int(key): int(value) for key, value in state.get("original_starts", {}).items()}
+    if "original_starts" not in state and saved_layout is not None:
+        from .galaxy_generation import resolve_empire_starts
+        starts = resolve_empire_starts(saved_layout, active_empire_indices)
+        galaxy.original_starts = {i: galaxy._layout_index[starts[index]] for i, index in enumerate(active_empire_indices)}
+    galaxy._build_rebirth_regions()
     galaxy._casualty_accum = dict(state["casualty_accum"])
     galaxy.recent_defections = dict(state.get("recent_defections", {}))
     galaxy._prev_owners = dict(state["prev_owners"])

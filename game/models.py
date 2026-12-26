@@ -22,6 +22,7 @@ class Empire:
     escorts: float = 0.0
     personality: dict[str, int] = field(default_factory=dict)
     definition_id: Optional[int] = None
+    reborn_from: Optional[int] = None
 
     def __post_init__(self):
         self.personality = profile_for(self.name, self.id, saved=self.personality)

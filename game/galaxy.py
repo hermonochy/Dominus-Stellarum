@@ -150,6 +150,8 @@ class Galaxy:
         self.diplomacy.initialize(self._active_empire_indices, layout.roster)
         self.alliances.reset()
         self._assign_starts(layout)
+        self.original_starts = {system.owner_id: system.id for system in self.systems if system.owner_id is not None}
+        self._build_rebirth_regions()
         self.command.initialize()
         self.diplomacy.sync()
         self._build_spatial_grid()
@@ -188,6 +190,21 @@ class Galaxy:
             system.owner_id = empire_id
             system.ships = config.STARTING_SHIPS
             self._claim_depots(system, empire_id)
+
+    def _build_rebirth_regions(self):
+        self._rebirth_regions = {}
+        for empire_id, start_id in self.original_starts.items():
+            origin = self.systems[start_id].pos
+            nearest = sorted(self.systems, key=lambda system: (system.pos.distance_squared_to(origin), system.id))
+            self._rebirth_regions[empire_id] = {system.id for system in nearest[:config.REBIRTH_REGION_SIZE]}
+
+    def _rebirth_candidate(self, spark_id):
+        active = {empire.reborn_from for empire in self.empires if empire.is_rebel and empire.alive}
+        eligible = [self.empires[empire_id] for empire_id, region in self._rebirth_regions.items()
+                    if spark_id in region and not self.empires[empire_id].alive and empire_id not in active]
+        if eligible and self.rng.random() < config.REBIRTH_CHANCE:
+            return self.rng.choice(eligible)
+        return None
 
     def _place_nuclear_depots(self, layout=None) -> None:
         if not config.NUCLEAR_ENABLED:
@@ -1657,11 +1674,13 @@ class Galaxy:
                     )
                 return
 
+        original = self._rebirth_candidate(spark.id)
         suffix = self.rng.choice(config.REBEL_EMPIRE_SUFFIXES)
-        color = self._pick_rebel_color()
+        name = f"{original.name} Reborn" if original is not None else f"{spark.name} {suffix}"
+        color = original.color if original is not None else self._pick_rebel_color()
         rebel = Empire(
             id=self.next_empire_id,
-            name=f"{spark.name} {suffix}",
+            name=name,
             color=color,
             is_player=False,
             alive=True,
@@ -1669,7 +1688,8 @@ class Galaxy:
             happiness=config.REBEL_HAPPINESS,
             is_rebel=True,
             unrest_tolerance=self._unrest_tolerance(config.REBEL_HAPPINESS),
-            personality=profile_for(f"{spark.name} {suffix}", self.next_empire_id, self.personality_rng, parent=empire.personality),
+            personality=dict(original.personality) if original is not None else profile_for(name, self.next_empire_id, self.personality_rng, parent=empire.personality),
+            reborn_from=original.id if original is not None else None,
         )
         self.next_empire_id += 1
         self.empires.append(rebel)
