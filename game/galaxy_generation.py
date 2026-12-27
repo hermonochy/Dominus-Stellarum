@@ -498,6 +498,8 @@ class GalaxyGenerator:
         self.star_count = max(2, int(star_count))
         self.arm_count = max(1, int(arm_count))
         self.rng = rng
+        density = self.star_count / config.GALAXY_ARM_SCALE_SYSTEMS
+        self.arm_max_radius = config.ARM_MAX_RADIUS * (1.0 + density ** 6) ** (1.0 / 6.0)
         self.systems: list[StarSystem] = []
         self.edges: set[tuple[int, int]] = set()
         self.neighbors: dict[int, set[int]] = {}
@@ -555,16 +557,17 @@ class GalaxyGenerator:
         def arm_spawn(base_angle: float) -> tuple[pygame.Vector2, float]:
             arm_start_radius = config.GALAXY_CORE_RADIUS + 25.0
             t = self.rng.random()
-            r = arm_start_radius * (config.ARM_MAX_RADIUS / arm_start_radius) ** t
+            r = arm_start_radius * (self.arm_max_radius / arm_start_radius) ** t
+            width_scale = (config.ARM_MAX_RADIUS / self.arm_max_radius) ** t
             theta = (
                 base_angle
                 + t * math.pi * config.GALAXY_ARM_PITCH
-                + self.rng.gauss(0.0, config.GALAXY_ARM_WIND * 0.35)
+                + self.rng.gauss(0.0, config.GALAXY_ARM_WIND * 0.35 * width_scale)
             )
             r += self.rng.gauss(0.0, config.MIN_STAR_DISTANCE * 0.25)
             r = max(config.GALAXY_CORE_RADIUS + 10.0, r)
             pos = center + pygame.Vector2(math.cos(theta) * r, math.sin(theta) * r)
-            production_multiplier = 1.0 - (r / config.ARM_MAX_RADIUS) * 0.35
+            production_multiplier = 1.0 - (r / self.arm_max_radius) * 0.35
             production = self.rng.uniform(
                 config.PRODUCTION_MIN * production_multiplier,
                 config.PRODUCTION_MAX * production_multiplier,
@@ -797,7 +800,7 @@ class GalaxyGenerator:
         rel = system.pos - center
         radius = max(rel.length(), config.GALAXY_CORE_RADIUS + 21.0)
         arm_start_radius = config.GALAXY_CORE_RADIUS + 20.0
-        log_span = math.log(config.ARM_MAX_RADIUS / arm_start_radius)
+        log_span = math.log(self.arm_max_radius / arm_start_radius)
         t = min(1.0, max(0.0, math.log(radius / arm_start_radius) / log_span))
         ideal_angle = (math.tau / self.arm_count) * arm_idx + t * math.pi * config.GALAXY_ARM_PITCH
         actual_angle = math.atan2(rel.y, rel.x)
