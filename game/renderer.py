@@ -1,6 +1,7 @@
 import math
 import random
 import threading
+from collections import OrderedDict
 from functools import lru_cache
 import pygame
 
@@ -175,16 +176,17 @@ class Renderer:
         self.base_height = 800
         self._range_cache: dict[tuple[int, tuple[int, int, int]], pygame.Surface] = {}
         self._range_cache_zoom = camera['zoom']
-        self._range_quarter_cache = {}
+        self._range_quarter_cache = OrderedDict()
+        self._range_quarter_bytes = 0
         self._range_layer_size = None
         self._range_view_key = None
         self._range_view_ready = False
         self._range_ring_colors = {}
-        self._fleet_label_sprites = {}
+        self._fleet_label_sprites = OrderedDict()
         self._fleet_sprite_zoom = None
         self._font_size = None
         self._ship_font_cache: dict[int, pygame.font.Font] = {}
-        self._ship_label_cache: dict[tuple[int, str], pygame.Surface] = {}
+        self._ship_label_cache = OrderedDict()
         self._fleet_label_cache: dict[str, pygame.Surface] = {}
         self._escort_label_cache: dict[str, pygame.Surface] = {}
         self._missile_label = None
@@ -446,14 +448,19 @@ class Renderer:
         key = (radius_q, color)
         cached = self._range_quarter_cache.get(key)
         if cached is not None:
+            self._range_quarter_cache.move_to_end(key)
             return cached
-        if len(self._range_quarter_cache) > 1500:
-            self._range_quarter_cache.clear()
         diameter = radius_q * 2 + 2
         fill_alpha = config.GUN_RANGE_FILL_ALPHA
         surface = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
         pygame.draw.circle(surface, (*(channel * fill_alpha // 255 for channel in color), fill_alpha), (radius_q + 1, radius_q + 1), radius_q)
-        self._range_quarter_cache[key] = surface
+        size = surface.get_pitch() * surface.get_height()
+        if size <= 32 * 1024 * 1024:
+            self._range_quarter_cache[key] = surface
+            self._range_quarter_bytes += size
+            while self._range_quarter_bytes > 32 * 1024 * 1024 or len(self._range_quarter_cache) > 1500:
+                _, removed = self._range_quarter_cache.popitem(last=False)
+                self._range_quarter_bytes -= removed.get_pitch() * removed.get_height()
         return surface
 
     def _draw_range_layer(self, items, sw, sh):
@@ -862,14 +869,16 @@ class Renderer:
             text = str(int(fleet.ships))
             label = label_cache.get(text)
             if label is None:
-                if len(label_cache) > 512:
-                    label_cache.clear()
                 plain = self.small_font.render(text, True, config.TEXT)
                 label = pygame.Surface((plain.get_width() + 4, plain.get_height() + 2), pygame.SRCALPHA)
                 label.fill((0, 0, 0, 160))
                 label.blit(plain, (2, 1))
                 label_cache[text] = (label, plain.get_width())
                 label = label_cache[text]
+                if len(label_cache) > 2048:
+                    label_cache.popitem(last=False)
+            else:
+                label_cache.move_to_end(text)
             lx = sx - label[1] // 2 + 2
             ly = sy - int(shape_size) - 7
             label_blits.append((label[0], (lx - 2, ly - 1)))
@@ -1209,11 +1218,13 @@ class Renderer:
         key = (font_size, text)
         surface = self._ship_label_cache.get(key)
         if surface is None:
-            if len(self._ship_label_cache) > 1024:
-                self._ship_label_cache.clear()
             font = self._get_ship_font(font_size)
             surface = font.render(text, True, config.TEXT)
             self._ship_label_cache[key] = surface
+            if len(self._ship_label_cache) > 4096:
+                self._ship_label_cache.popitem(last=False)
+        else:
+            self._ship_label_cache.move_to_end(key)
         return surface
 
     def _draw_selection_box(self, player):

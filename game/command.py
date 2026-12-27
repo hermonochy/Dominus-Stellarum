@@ -245,7 +245,8 @@ class CommandDirector:
         manual_player_damage = 0.0
         index = self._engagement_index
         scan = config.COMMAND_SHIP_SCAN_RADIUS if index is None else index[0]
-        for system in self.galaxy._nearby_systems(position, scan):
+        opponents = self.galaxy.diplomacy.hostile_row(empire.id)
+        for system in self.galaxy._nearby_systems(position, scan, opponents):
             if not self.galaxy.diplomacy.hostile(empire.id, system.owner_id) or system.ships <= config.COMBAT_MIN_SHIPS:
                 continue
             distance = position.distance_to(system.pos)
@@ -261,7 +262,7 @@ class CommandDirector:
                     if system.ships < config.COMBAT_MIN_SHIPS:
                         system.ships = 0.0
                     self.galaxy.diplomacy.military_loss(empire.id, system.owner_id, before - system.ships)
-        fleets = self.galaxy.fleets if index is None else self.galaxy._nearby_fleets(position, index[1], index[2])
+        fleets = self.galaxy.fleets if index is None else self.galaxy._nearby_fleets(position, index[1], index[2], opponents)
         if index is not None:
             fleets.sort(key=lambda fleet: index[3][fleet.id])
         for fleet in fleets:

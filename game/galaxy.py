@@ -1193,6 +1193,20 @@ class Galaxy:
                 bucket.append(fleet)
         return fleet_grid
 
+    @staticmethod
+    def _grid_buckets(grid, col_min, col_max, row_min, row_max):
+        area = (col_max - col_min + 1) * (row_max - row_min + 1)
+        if area > len(grid) * 4:
+            keys = sorted(key for key in grid if col_min <= key[0] <= col_max and row_min <= key[1] <= row_max)
+            for key in keys:
+                yield grid[key]
+        else:
+            for col in range(col_min, col_max + 1):
+                for row in range(row_min, row_max + 1):
+                    bucket = grid.get((col, row))
+                    if bucket:
+                        yield bucket
+
     def _nearby_fleets(
         self,
         pos: pygame.Vector2,
@@ -1209,18 +1223,14 @@ class Galaxy:
         sqrt = math.sqrt
         px = pos.x
         py = pos.y
-        for col in range(col_min, col_max + 1):
-            for row in range(row_min, row_max + 1):
-                bucket = fleet_grid.get((col, row))
-                if not bucket:
-                    continue
-                for fleet in bucket:
-                    if allowed_owners is None or fleet.owner_id in allowed_owners:
-                        fp = fleet.position
-                        dx = fp.x - px
-                        dy = fp.y - py
-                        if sqrt(dx * dx + dy * dy) <= radius:
-                            result.append(fleet)
+        for bucket in self._grid_buckets(fleet_grid, col_min, col_max, row_min, row_max):
+            for fleet in bucket:
+                if allowed_owners is None or fleet.owner_id in allowed_owners:
+                    fp = fleet.position
+                    dx = fp.x - px
+                    dy = fp.y - py
+                    if sqrt(dx * dx + dy * dy) <= radius:
+                        result.append(fleet)
         return result
 
     def _emit_combat_stream_shots(
@@ -1308,10 +1318,12 @@ class Galaxy:
         key = (self.diplomacy.version, empire_count)
         if self._hostile_matrix_key != key:
             matrix = np.zeros((empire_count + 1, empire_count + 1), dtype=bool)
-            for empire_id in range(empire_count):
-                row = self.diplomacy.hostile_row(empire_id)
-                if row:
-                    matrix[empire_id, list(row)] = True
+            if config.DIPLOMACY_DEFAULT_RELATION < 0.0:
+                matrix[:empire_count, :empire_count] = True
+                np.fill_diagonal(matrix, False)
+            for (first, second), value in self.diplomacy.values.items():
+                if 0 <= first < empire_count and 0 <= second < empire_count and first != second:
+                    matrix[first, second] = matrix[second, first] = value < 0.0
             self._hostile_matrix = matrix
             self._hostile_matrix_key = key
         owners = np.array([-1 if system.owner_id is None else system.owner_id for system in systems], dtype=np.int64)
@@ -1872,17 +1884,13 @@ class Galaxy:
         px = pos.x
         py = pos.y
         grid = self.spatial_grid
-        for col in range(col_min, col_max + 1):
-            for row in range(row_min, row_max + 1):
-                bucket = grid.get((col, row))
-                if not bucket:
-                    continue
-                for sid in bucket:
-                    system = systems[sid]
-                    if allowed_owners is None or system.owner_id in allowed_owners:
-                        sp = system.pos
-                        dx = sp.x - px
-                        dy = sp.y - py
-                        if sqrt(dx * dx + dy * dy) <= radius:
-                            result.append(system)
+        for bucket in self._grid_buckets(grid, col_min, col_max, row_min, row_max):
+            for sid in bucket:
+                system = systems[sid]
+                if allowed_owners is None or system.owner_id in allowed_owners:
+                    sp = system.pos
+                    dx = sp.x - px
+                    dy = sp.y - py
+                    if sqrt(dx * dx + dy * dy) <= radius:
+                        result.append(system)
         return result
