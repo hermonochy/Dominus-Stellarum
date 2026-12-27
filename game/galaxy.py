@@ -1375,12 +1375,12 @@ class Galaxy:
                 self.active_combat[other.id] = self.active_combat.get(other.id, 0.0) + config.SYSTEM_VS_SYSTEM_PER_SHIP
         fleet_grid = self._build_fleet_grid()
         seen_pairs: set[tuple[int, int]] = set()
-        longest_system_range = 0.0
+        owner_ranges = {}
+        combat_grids = {}
         for system in self.systems:
             if system.owner_id is not None and system.ships > config.COMBAT_MIN_SHIPS:
                 reach = gun_range(system)
-                if reach > longest_system_range:
-                    longest_system_range = reach
+                owner_ranges[system.owner_id] = max(owner_ranges.get(system.owner_id, 0.0), reach)
         for fleet in self.fleets:
             slice_counter += 1
             if slice_counter & 31 == 0:
@@ -1394,8 +1394,24 @@ class Galaxy:
             opponents = hostile_owners[fleet.owner_id]
             if not opponents:
                 continue
+            grid_key = (fleet.owner_id, opponents)
+            grids = combat_grids.get(grid_key)
+            if grids is None:
+                system_grid = {}
+                for key, bucket in self.spatial_grid.items():
+                    eligible = [sid for sid in bucket if self.systems[sid].owner_id in opponents]
+                    if eligible:
+                        system_grid[key] = eligible
+                enemy_fleet_grid = {}
+                for key, bucket in fleet_grid.items():
+                    eligible = [other for other in bucket if other.owner_id in opponents]
+                    if eligible:
+                        enemy_fleet_grid[key] = eligible
+                reach = max((owner_ranges.get(owner, 0.0) for owner in opponents), default=0.0)
+                grids = combat_grids[grid_key] = (system_grid, enemy_fleet_grid, reach)
+            system_grid, enemy_fleet_grid, longest_system_range = grids
             fleet_position = fleet.position
-            for system in self._nearby_systems(fleet_position, longest_system_range, opponents):
+            for system in self._nearby_systems(fleet_position, longest_system_range, grid=system_grid):
                 if system.ships <= config.COMBAT_MIN_SHIPS or fleet.ships <= config.COMBAT_MIN_SHIPS:
                     continue
                 if fleet_position.distance_to(system.pos) > gun_range(system):
@@ -1414,7 +1430,7 @@ class Galaxy:
                 shot_allowance -= emitted
             if fleet.ships <= config.COMBAT_MIN_SHIPS:
                 continue
-            for system in self._nearby_systems(fleet.position, shooter_range, opponents):
+            for system in self._nearby_systems(fleet.position, shooter_range, grid=system_grid):
                 if system.ships <= config.COMBAT_MIN_SHIPS:
                     continue
                 self._diplomatic_fire(fleet, system, fleet.position, system.pos, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
@@ -1430,7 +1446,7 @@ class Galaxy:
                 )
                 shot_allowance -= emitted
                 self.active_combat[system.id] = self.active_combat.get(system.id, 0.0) + config.FLEET_VS_FLEET_PER_SHIP * config.DEFENDER_BONUS
-            for other in self._nearby_fleets(fleet.position, shooter_range, fleet_grid, opponents):
+            for other in self._nearby_fleets(fleet.position, shooter_range, enemy_fleet_grid):
                 if other.is_missile:
                     continue
                 if other.ships <= config.COMBAT_MIN_SHIPS:
@@ -1872,7 +1888,7 @@ class Galaxy:
             return self._nearby_systems(system.pos, radius, allowed_owners)
         return [other for other, distance in candidates if distance <= radius and (allowed_owners is None or other.owner_id in allowed_owners)]
 
-    def _nearby_systems(self, pos: pygame.Vector2, radius: float, allowed_owners=None) -> list[StarSystem]:
+    def _nearby_systems(self, pos: pygame.Vector2, radius: float, allowed_owners=None, grid=None) -> list[StarSystem]:
         cell_size = self.grid_cell_size
         col_min = int((pos.x - radius) // cell_size)
         col_max = int((pos.x + radius) // cell_size)
@@ -1883,7 +1899,8 @@ class Galaxy:
         sqrt = math.sqrt
         px = pos.x
         py = pos.y
-        grid = self.spatial_grid
+        if grid is None:
+            grid = self.spatial_grid
         for bucket in self._grid_buckets(grid, col_min, col_max, row_min, row_max):
             for sid in bucket:
                 system = systems[sid]

@@ -181,6 +181,7 @@ class Renderer:
         self._range_layer_size = None
         self._range_view_key = None
         self._range_view_ready = False
+        self._range_items_key = None
         self._range_ring_colors = {}
         self._fleet_label_sprites = OrderedDict()
         self._fleet_sprite_zoom = None
@@ -438,10 +439,15 @@ class Renderer:
 
             if radius_i > 96:
                 radius_i -= radius_i % (radius_i // 96 + 1)
-            blits.append((screen_x, screen_y, radius_i, empires[owner_id].color))
+            blits.append((int(screen_x), int(screen_y), radius_i, empires[owner_id].color))
         if not blits:
             return
-        self._draw_range_layer(blits, sw, sh)
+        items_key = (sw, sh, blits)
+        if items_key == self._range_items_key:
+            self.screen.blit(self._range_full, (0, 0), None, pygame.BLEND_PREMULTIPLIED)
+        else:
+            self._draw_range_layer(blits, sw, sh)
+            self._range_items_key = items_key
         self._range_view_ready = True
 
     def _get_quarter_range_surface(self, radius_q, color):
