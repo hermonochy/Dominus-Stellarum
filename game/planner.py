@@ -1,3 +1,4 @@
+from functools import cache
 import math
 
 from . import config
@@ -8,11 +9,41 @@ LEVELS = {
 }
 
 
+def _duel(amount, distance, defenders):
+    """engage() for a single attacking group, which is by far the most common case."""
+    speed = config.FLEET_SPEED
+    base = config.GUN_RANGE_BASE
+    exponent = config.GUN_RANGE_EXPONENT
+    attack_window = min(config.FLEET_GUN_RANGE_MULT * base * max(1.0, amount) ** exponent, distance) / speed
+    defend_window = min(base * max(1.0, defenders) ** exponent, distance) / speed
+    ships = float(amount)
+    longest = max(attack_window, defend_window)
+    if longest <= 0.0:
+        return [ships], defenders
+    step = longest / 8
+    attack_rate = config.FLEET_VS_FLEET_PER_SHIP
+    defend_rate = config.SYSTEM_VS_SYSTEM_PER_SHIP * config.DEFENDER_BONUS
+    hit_k = config.HIT_K
+    for index in range(8):
+        before_arrival = longest - (index + 0.5) * step
+        if ships <= 0.0:
+            break
+        lost = defenders * defend_rate * (ships / (ships + hit_k)) * step if before_arrival <= defend_window else 0.0
+        if before_arrival <= attack_window:
+            defenders = max(0.0, defenders - ships * attack_rate * (defenders / (defenders + hit_k)) * step)
+        ships = max(0.0, ships - lost)
+        if defenders <= 0.0:
+            break
+    return [ships], defenders
+
+
 def engage(attackers, defenders):
     count = len(attackers)
     ships = [float(amount) for amount, _ in attackers]
     if defenders <= 0.0 or not count:
         return ships, max(0.0, defenders)
+    if count == 1:
+        return _duel(*attackers[0], defenders)
     speed = config.FLEET_SPEED
     base = config.GUN_RANGE_BASE
     exponent = config.GUN_RANGE_EXPONENT
@@ -59,6 +90,30 @@ def route_length(systems, route):
     for index in range(len(route) - 1):
         total += systems[route[index]].pos.distance_to(systems[route[index + 1]].pos)
     return total
+
+
+class SpareShips:
+    """Ships each system can contribute to an attack, worked out only for systems a plan actually considers."""
+
+    def __init__(self, planner, empire_id, prefs, threats, level):
+        self.planner = planner
+        self.empire_id = empire_id
+        self.prefs = prefs
+        self.threats = threats
+        self.level = level
+        self.commit = prefs.commitment(0.9)
+        self._known = {}
+
+    def __getitem__(self, system_id):
+        extra = self._known.get(system_id)
+        if extra is None:
+            system = self.planner.galaxy.systems[system_id]
+            extra = 0
+            if system.ships >= 2.0:
+                reserve = self.planner.safe_reserve(system, self.empire_id, self.prefs, self.threats, self.level)
+                extra = max(0, int(min(system.ships * self.commit, system.ships - reserve)))
+            self._known[system_id] = extra
+        return extra
 
 
 class Planner:
@@ -125,7 +180,7 @@ class Planner:
                 value += bonus
             if level["lockout"] and enemy.command_lockout > 0.0:
                 value *= 1.35
-            value += config.PERSONALITY_OPPORTUNITY_BONUS * ctx["opportunity"].get(owner, 0.0)
+            value += config.PERSONALITY_OPPORTUNITY_BONUS * ctx["opportunity"](owner)
             if ctx["shared"] is not None and owner == ctx["shared"]:
                 value += config.ALLIANCE_TARGET_BONUS * 0.6
             defection = galaxy.recent_defections.get((empire_id, target.id))
@@ -172,17 +227,6 @@ class Planner:
             return base
         return max(base, min(system.ships, needed * level["hold"]))
 
-    def spare_map(self, empire_id, prefs, owned, threats, level):
-        spare = {}
-        commit = prefs.commitment(0.9)
-        for system in owned:
-            if system.ships < 2.0:
-                continue
-            reserve = self.safe_reserve(system, empire_id, prefs, threats, level)
-            extra = int(min(system.ships * commit, system.ships - reserve))
-            if extra >= 1:
-                spare[system.id] = extra
-        return spare
 
     def collect_sources(self, target_id, empire_id, spare, depth, limit):
         galaxy = self.galaxy
@@ -201,7 +245,7 @@ class Planner:
                         continue
                     parents[nid] = node
                     following.append(nid)
-                    if nid in spare:
+                    if spare[nid]:
                         route = [nid]
                         cursor = nid
                         while parents[cursor] is not None:
@@ -301,31 +345,23 @@ class Planner:
         level = LEVELS[max(1, min(2, ai.level(empire_id)))]
         prefs = ai.preferences(empire_id)
         self.release_pending(empire_id)
-        owned = galaxy.owned_systems(empire_id)
-        if not owned:
-            return
         systems = galaxy.systems
-        neighbors = galaxy.neighbors
         threats = ai._incoming_threats(empire_id)
-        spare = self.spare_map(empire_id, prefs, owned, threats, level)
-        if not spare:
-            return
+        spare = SpareShips(self, empire_id, prefs, threats, level)
         shared = galaxy.alliances.enemy_for(empire_id)
         own_power = galaxy.empire_ship_count(empire_id)
-        hostile_row = galaxy.diplomacy.hostile_row(empire_id)
-        opportunity = {}
-        for enemy_id in hostile_row:
-            enemy = galaxy.empires[enemy_id]
-            opportunity[enemy_id] = prefs.opportunity(galaxy.empire_ship_count(enemy_id), own_power, enemy.happiness)
+
+        @cache
+        def opportunity(enemy_id):
+            return prefs.opportunity(galaxy.empire_ship_count(enemy_id), own_power, galaxy.empires[enemy_id].happiness)
+
         ctx = {"shared": shared, "opportunity": opportunity}
         budget = prefs.expansion_budget(config.AI_MAX_EXPANSIONS_PER_TICK)
         candidates = {}
-        for system in owned:
-            for nid in neighbors[system.id]:
-                if nid in candidates:
-                    continue
-                node = systems[nid]
-                if node.owner_id == empire_id or not galaxy.diplomacy.can_target(empire_id, node.owner_id):
+        for _, foreign in galaxy.territory.of(empire_id).border:
+            for node in foreign:
+                nid = node.id
+                if nid in candidates or not galaxy.diplomacy.can_target(empire_id, node.owner_id):
                     continue
                 if ai.attack_cooldowns.get((empire_id, nid), 0.0) > 0.0:
                     continue

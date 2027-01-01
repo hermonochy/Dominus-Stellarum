@@ -1,7 +1,7 @@
-from collections import defaultdict
 import math
 
 from . import config
+from .models import Headcount
 
 
 class Diplomacy:
@@ -67,10 +67,10 @@ class Diplomacy:
         if row is None:
             values = self.values
             default = config.DIPLOMACY_DEFAULT_RELATION
-            row = self._rows[empire_id] = frozenset(
-                other for other in range(len(self.galaxy.empires))
+            row = self._rows[empire_id] = frozenset([
+                other for other in [empire.id for empire in self.galaxy.living]
                 if other != empire_id and values.get((empire_id, other) if empire_id < other else (other, empire_id), default) < 0.0
-            )
+            ])
         return row
 
     def allowed_row(self, empire_id):
@@ -132,35 +132,37 @@ class Diplomacy:
         return True
 
     def route_allowed(self, empire_id, route):
-        return all(self.galaxy.systems[sid].owner_id in (None, empire_id) or self.hostile(empire_id, self.galaxy.systems[sid].owner_id) for sid in route[1:])
+        allowed = self.allowed_row(empire_id)
+        systems = self.galaxy.systems
+        return all([systems[sid].owner_id in allowed for sid in route[1:]])
 
     def order_aggression(self, empire_id, route):
         for owner in {self.galaxy.systems[sid].owner_id for sid in route[1:]}:
             self.aggression(empire_id, owner)
 
-    def sync(self):
-        military = defaultdict(float)
-        territory = defaultdict(float)
-        for system in self.galaxy.systems:
-            if system.owner_id is not None:
-                military[system.owner_id] += system.ships
-                territory[system.owner_id] += 1
-        for fleet in self.galaxy.fleets:
-            if not fleet.is_missile:
-                military[fleet.owner_id] += fleet.ships
-        for empire in self.galaxy.empires:
-            military[empire.id] += empire.escorts
-            territory[empire.id] += 0
+    def sync(self, headcount=None):
+        galaxy = self.galaxy
+        military, territory = (headcount or Headcount(galaxy)).powers(galaxy.living)
         for kind, counts in (("military", military), ("territory", territory)):
             previous = self.totals[kind]
+            gains = self.gains[kind]
             for owner, total in counts.items():
                 if owner in previous:
-                    gain = max(0.0, total - previous[owner])
-                    self.gains[kind][owner] = self.gains[kind].get(owner, 0.0) + gain
-            self.totals[kind] = dict(counts)
+                    gains[owner] = gains.get(owner, 0.0) + max(0.0, total - previous[owner])
+            self.totals[kind] = counts
 
-    def begin(self):
-        self.sync()
+    def forget_fallen(self):
+        """Drop every record involving an empire that no longer exists; they can never matter again."""
+        living = {empire.id for empire in self.galaxy.living}
+        for name in ("base", "values"):
+            setattr(self, name, {pair: value for pair, value in getattr(self, name).items() if pair[0] in living and pair[1] in living})
+        self.losses = {key: value for key, value in self.losses.items() if key[1] in living and key[2] in living}
+        for records in (self.totals, self.gains):
+            for kind in records:
+                records[kind] = {owner: value for owner, value in records[kind].items() if owner in living}
+
+    def begin(self, headcount=None):
+        self.sync(headcount)
         self.active = True
 
     def flush(self):
@@ -231,7 +233,7 @@ class Diplomacy:
 
     def add_rebel(self, rebel_id, parent_id):
         self.flush()
-        for empire in self.galaxy.empires:
+        for empire in self.galaxy.living:
             if empire.id == rebel_id:
                 continue
             value = config.DIPLOMACY_REBEL_PARENT_RELATION if empire.id == parent_id else -self.relationship(parent_id, empire.id)
@@ -250,6 +252,7 @@ class Diplomacy:
         if state:
             for name in ("base", "values", "losses", "totals", "gains"):
                 setattr(self, name, state[name])
+            self.forget_fallen()
             self.version += 1
         else:
             for empire in self.galaxy.empires:

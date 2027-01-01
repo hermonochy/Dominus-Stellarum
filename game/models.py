@@ -1,12 +1,13 @@
 from dataclasses import dataclass, field
 from typing import Optional
 
+import numpy as np
 import pygame
 
 from .personality import profile_for
 
 
-@dataclass
+@dataclass(slots=True)
 class Empire:
     id: int
     name: str
@@ -28,7 +29,7 @@ class Empire:
         self.personality = profile_for(self.name, self.id, saved=self.personality)
 
 
-@dataclass
+@dataclass(slots=True)
 class StarSystem:
     id: int
     name: str
@@ -39,7 +40,7 @@ class StarSystem:
     hidden_nukes: int = 0
 
 
-@dataclass
+@dataclass(slots=True)
 class Fleet:
     id: int
     owner_id: int
@@ -62,7 +63,7 @@ class Fleet:
         if self.position is None:
             self.position = pygame.Vector2(0, 0)
 
-@dataclass
+@dataclass(slots=True)
 class CommandShip:
     owner_id: int
     system_id: Optional[int]
@@ -77,14 +78,14 @@ class CommandShip:
     wormhole_duration: float = 0.0
 
 
-@dataclass
+@dataclass(slots=True)
 class Explosion:
     pos: pygame.Vector2
     age: float
     max_age: float
     peak_radius: float
 
-@dataclass
+@dataclass(slots=True)
 class CombatShot:
     start: pygame.Vector2
     end: pygame.Vector2
@@ -93,9 +94,52 @@ class CombatShot:
     max_lifetime: float
 
 
-@dataclass
+@dataclass(slots=True)
 class CombatImpact:
     pos: pygame.Vector2
     color: tuple[int, int, int]
     age: float
     max_age: float
+
+
+def _totals(owners, weights, size):
+    """Per-owner sums, added up in list order exactly as a Python loop would."""
+    return np.bincount(owners, weights, minlength=size + 1)[1:]
+
+
+class Headcount:
+    """Who holds how many ships at one moment. Owners are stored as empire id + 1, 0 meaning unclaimed."""
+
+    __slots__ = ("empires", "owners", "ships", "fleet_owners", "fleet_ships", "warfleets")
+
+    def __init__(self, galaxy):
+        self.empires = len(galaxy.empires)
+        self.owners, self.ships = count_systems(galaxy.systems)
+        self.fleet_owners, self.fleet_ships = count_fleets(galaxy.fleets)
+        self.warfleets = np.array([not fleet.is_missile for fleet in galaxy.fleets], dtype=bool)
+
+    def forces(self):
+        """Ships per empire id; garrisons and fleets are summed separately, missiles included."""
+        return _totals(self.owners, self.ships, self.empires) + _totals(self.fleet_owners, self.fleet_ships, self.empires)
+
+    def totals(self):
+        return self._combined(self.fleet_owners, self.fleet_ships)
+
+    def powers(self, living):
+        """({empire id: warships with escorts}, {empire id: systems}) for the given empires."""
+        military = self._combined(self.fleet_owners[self.warfleets], self.fleet_ships[self.warfleets])
+        territory = np.bincount(self.owners, minlength=self.empires + 1)[1:].tolist()
+        return ({empire.id: military[empire.id] + empire.escorts for empire in living},
+                {empire.id: float(territory[empire.id]) for empire in living})
+
+    def _combined(self, fleet_owners, fleet_ships):
+        return _totals(np.concatenate((self.owners, fleet_owners)), np.concatenate((self.ships, fleet_ships)), self.empires).tolist()
+
+
+def count_systems(systems):
+    owners = np.array([0 if system.owner_id is None else system.owner_id + 1 for system in systems], dtype=np.int64)
+    return owners, np.array([system.ships for system in systems], dtype=np.float64)
+
+
+def count_fleets(fleets):
+    return np.array([fleet.owner_id + 1 for fleet in fleets], dtype=np.int64), np.array([fleet.ships for fleet in fleets], dtype=np.float64)

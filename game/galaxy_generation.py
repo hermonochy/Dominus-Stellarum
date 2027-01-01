@@ -13,6 +13,7 @@ import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pygame
 
 from . import config
@@ -79,6 +80,73 @@ def segments_overlap(a, b, c, d) -> bool:
             or ab_d == 0 and on_segment(a, b, d)
             or cd_a == 0 and on_segment(c, d, a)
             or cd_b == 0 and on_segment(c, d, b))
+
+
+class PointGrid:
+    """Buckets points into square cells and answers range queries for many centres in one call."""
+
+    def __init__(self, x, y, cell_size):
+        self.x = x
+        self.y = y
+        self.cell_size = cell_size
+        self._empty = len(x) == 0
+        if self._empty:
+            return
+        columns = np.floor_divide(x, cell_size).astype(np.int64)
+        rows = np.floor_divide(y, cell_size).astype(np.int64)
+        self._column_min = int(columns.min())
+        self._column_max = int(columns.max())
+        self._row_min = int(rows.min())
+        self._row_max = int(rows.max())
+        self._stride = self._row_max - self._row_min + 1
+        keys = (columns - self._column_min) * self._stride + rows - self._row_min
+        self._order = np.argsort(keys, kind="stable")
+        self._keys = keys[self._order]
+
+    @property
+    def rank(self):
+        """Position of each point in the order pairs() visits them."""
+        rank = np.empty(len(self.x), dtype=np.int64)
+        if len(rank):
+            rank[self._order] = np.arange(len(rank))
+        return rank
+
+    def pairs(self, x, y, radius):
+        """Every (query, point) pair no further apart than radius, which may differ per query.
+
+        Pairs are ordered by query, then by the point's cell (column, row), then by point index.
+        """
+        nothing = np.empty(0, dtype=np.int64)
+        if self._empty or len(x) == 0:
+            return nothing, nothing
+        size = self.cell_size
+        radius = np.broadcast_to(np.asarray(radius, dtype=np.float64), x.shape)
+        first = np.maximum(np.floor_divide(x - radius, size), self._column_min).astype(np.int64)
+        last = np.minimum(np.floor_divide(x + radius, size), self._column_max).astype(np.int64)
+        low = np.maximum(np.floor_divide(y - radius, size), self._row_min).astype(np.int64)
+        high = np.minimum(np.floor_divide(y + radius, size), self._row_max).astype(np.int64)
+        spans = np.maximum(last - first + 1, 0)
+        spans[high < low] = 0
+        query, offset = _expand(spans)
+        if not len(query):
+            return nothing, nothing
+        base = (first[query] + offset - self._column_min) * self._stride - self._row_min
+        start = np.searchsorted(self._keys, base + low[query], side="left")
+        stop = np.searchsorted(self._keys, base + high[query], side="right")
+        block, offset = _expand(stop - start)
+        point = self._order[start[block] + offset]
+        query = query[block]
+        dx = self.x[point] - x[query]
+        dy = self.y[point] - y[query]
+        inside = dx * dx + dy * dy <= radius[query] ** 2 * (1.0 + 1e-9)
+        return query[inside], point[inside]
+
+
+def _expand(counts):
+    """For counts [2, 0, 3] return owners [0, 0, 2, 2, 2] and positions [0, 1, 0, 1, 2]."""
+    owners = np.repeat(np.arange(len(counts)), counts)
+    starts = np.cumsum(counts) - counts
+    return owners, np.arange(len(owners)) - starts[owners]
 
 
 class LaneIndex:
@@ -730,61 +798,32 @@ class GalaxyGenerator:
                 continue
             add_lane(i, j)
 
-        bridges = 0
-        while bridges < n:
-            groups: dict[int, list[int]] = {}
-            for i in range(n):
-                groups.setdefault(find(i), []).append(i)
-            if len(groups) <= 1:
-                break
-            roots = list(groups)
-            bridge_candidates: list[tuple[float, int, int]] = []
-            for a_idx in range(len(roots)):
-                for b_idx in range(a_idx + 1, len(roots)):
-                    for a in groups[roots[a_idx]]:
-                        for b in groups[roots[b_idx]]:
-                            distance = positions[a].distance_to(positions[b])
-                            if distance <= config.LANE_BRIDGE_MAX:
-                                bridge_candidates.append((distance, a, b))
-            if not bridge_candidates:
-                best = None
-                for a_idx in range(len(roots)):
-                    for b_idx in range(a_idx + 1, len(roots)):
-                        for a in groups[roots[a_idx]]:
-                            for b in groups[roots[b_idx]]:
-                                distance = positions[a].distance_to(positions[b])
-                                if (best is None or distance < best[0]) and not crosses_existing(a, b):
-                                    best = (distance, a, b)
-                if best is None:
-                    break
-                distance, a, b = best
-                add_lane(a, b)
-                bridges += 1
-                continue
-            bridge_candidates.sort()
-            added = False
-            for distance, a, b in bridge_candidates:
-                if find(a) == find(b):
-                    continue
-                if crosses_existing(a, b):
-                    continue
-                add_lane(a, b)
-                added = True
-                bridges += 1
-                break
-            if not added:
-                remaining = sorted(
-                    (positions[a].distance_to(positions[b]), a, b)
-                    for a in range(n) for b in range(a + 1, n)
-                    if find(a) != find(b)
-                )
-                for distance, a, b in remaining:
-                    if not crosses_existing(a, b) and add_lane(a, b):
-                        bridges += 1
-                        added = True
+        if n < 2:
+            return
+        points = PointGrid(np.array([pos.x for pos in positions]), np.array([pos.y for pos in positions]), config.LANE_BRIDGE_MAX)
+        extent = math.hypot(np.ptp(points.x), np.ptp(points.y)) + 1.0
+        reach = config.LANE_BRIDGE_MAX
+        components = len({find(i) for i in range(n)})
+        # A pair rejected once (already connected, or crossing a lane) stays rejected as lanes are added,
+        # so the shortest usable bridges can be taken in a single pass, widening the search only when stuck.
+        considered = -1.0
+        while components > 1 and considered < extent:
+            first, second = points.pairs(points.x, points.y, reach)
+            first, second = first[first < second], second[first < second]
+            roots = np.array([find(i) for i in range(n)])
+            apart = roots[first] != roots[second]
+            first, second = first[apart], second[apart]
+            distances = np.sqrt((points.x[first] - points.x[second]) ** 2 + (points.y[first] - points.y[second]) ** 2)
+            fresh = distances > considered
+            first, second, distances = first[fresh], second[fresh], distances[fresh]
+            for index in np.lexsort((second, first, distances)).tolist():
+                a, b = int(first[index]), int(second[index])
+                if find(a) != find(b) and not crosses_existing(a, b) and add_lane(a, b):
+                    components -= 1
+                    if components == 1:
                         break
-                if not added:
-                    break
+            considered = reach
+            reach *= 2.0
 
     @staticmethod
     def _segments_intersect(first: pygame.Vector2, second: pygame.Vector2, third: pygame.Vector2, fourth: pygame.Vector2) -> bool:

@@ -88,7 +88,6 @@ class WormholeDirector:
                 graph[second] = graph[second] | {first}
             self.graph = graph
         self.revision += 1
-        self.galaxy.path_cache = {key: value for key, value in self.galaxy.path_cache.items() if not key[2]}
         if closed and repair:
             self.galaxy.repair_wormhole_routes(closed)
 

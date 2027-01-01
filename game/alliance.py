@@ -1,7 +1,7 @@
-from collections import defaultdict
 from itertools import combinations
 
 from . import config
+from .models import Headcount
 
 
 class AllianceDirector:
@@ -37,7 +37,7 @@ class AllianceDirector:
         return self.galaxy.empires[empire].name
 
     def finished(self):
-        return sum(empire.alive for empire in self.galaxy.empires) <= 1
+        return len(self.galaxy.living) <= 1
 
     def notifications_allowed(self):
         return not self.finished() and self.human(config.PLAYER_ID) and self.alive(config.PLAYER_ID) and self.galaxy.command.can_order(config.PLAYER_ID)
@@ -109,32 +109,16 @@ class AllianceDirector:
         self.frontiers_dirty = True
 
     def _refresh_frontiers(self):
-        borders = defaultdict(set)
-        for a, b in self.galaxy.edges:
-            first = self.galaxy.systems[a].owner_id
-            second = self.galaxy.systems[b].owner_id
-            if first is not None and second is not None and first != second:
-                borders[first].add(second)
-                borders[second].add(first)
-        self.frontiers = dict(borders)
+        self.frontiers = self.galaxy.territory.frontiers()
         self.frontiers_dirty = False
 
     def _powers(self, fresh=False):
         if fresh:
-            military, territory = defaultdict(float), defaultdict(float)
-            for system in self.galaxy.systems:
-                if system.owner_id is not None:
-                    military[system.owner_id] += system.ships
-                    territory[system.owner_id] += 1
-            for fleet in self.galaxy.fleets:
-                if not fleet.is_missile:
-                    military[fleet.owner_id] += fleet.ships
-            for empire in self.galaxy.empires:
-                military[empire.id] += empire.escorts
+            military, territory = Headcount(self.galaxy).powers(self.galaxy.living)
         else:
             military = self.diplomacy.totals["military"]
             territory = self.diplomacy.totals["territory"]
-        living = [e.id for e in self.galaxy.empires if e.alive]
+        living = [empire.id for empire in self.galaxy.living]
         ships = max(1.0, sum(military.get(i, 0) for i in living))
         systems = max(1.0, sum(territory.get(i, 0) for i in living))
         power = {i: config.ALLIANCE_MILITARY_WEIGHT * military.get(i, 0) / ships + config.ALLIANCE_TERRITORY_WEIGHT * territory.get(i, 0) / systems for i in living}

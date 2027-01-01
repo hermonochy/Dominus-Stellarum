@@ -135,7 +135,7 @@ class GameApp:
             except StopIteration:
                 self._tick = None
                 finished = True
-            self.galaxy.view_version += 1
+                self.galaxy.view_version += 1
             elapsed = perf_counter() - started
             self._sim_credit -= elapsed
             self._tick_spent += elapsed
@@ -144,8 +144,8 @@ class GameApp:
 
     def run(self):
         while self.running:
-            dt = self.clock.tick(config.FPS) / 500.0
-            dt = min(dt, 0.1)
+            elapsed = self.clock.tick(config.FPS) / 500.0
+            dt = min(elapsed, 0.1)
 
             if self.in_menu:
                 self._run_menu_frame()
@@ -155,7 +155,7 @@ class GameApp:
             self.player.update(dt, self.camera)
 
             if self._game_running():
-                self._advance_simulation(dt)
+                self._advance_simulation(elapsed)
             else:
                 self._finish_tick()
                 self._sim_accumulator = 0.0
@@ -776,3 +776,4 @@ class GameApp:
         self.paused = False
         self.speed_index = config.DEFAULT_SPEED_INDEX
         self._focus_start_system()
+        self.clock.tick()

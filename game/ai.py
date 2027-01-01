@@ -1,7 +1,9 @@
+from functools import cache
 import random
 from typing import List, Tuple
 
 from . import config
+from .combat import strike_scores
 from .fallibility import Fallibility
 from .galaxy import Galaxy
 from .models import StarSystem
@@ -73,15 +75,15 @@ class AIController:
 
         if self.think_timer < config.AI_THINK_INTERVAL:
             return
-        self.think_timer -= config.AI_THINK_INTERVAL
+        self.think_timer = min(self.think_timer - config.AI_THINK_INTERVAL, config.AI_THINK_INTERVAL)
 
-        self.galaxy._ai_owned = self.galaxy.ownership_groups()
+        self.galaxy.territory.refresh()
         if config.AI_FALLIBILITY > 0.0 or self.fallibility.override:
             self._track_ownership()
         self.planner.begin_round()
         try:
-            for empire in self.galaxy.empires:
-                if not empire.alive or not self.galaxy.command.can_order(empire.id):
+            for empire in self.galaxy.living_empires():
+                if not self.galaxy.command.can_order(empire.id):
                     continue
                 if empire.is_player and not self.galaxy.autopilot:
                     continue
@@ -91,7 +93,6 @@ class AIController:
                 yield
         finally:
             self.planner.end_round()
-            self.galaxy._ai_owned = None
             self._turn_threats = None
             self._turn_preferences = None
 
@@ -125,15 +126,9 @@ class AIController:
                 return self._turn_threats[key]
         threats = self.galaxy.wormholes.endpoint_threats(empire_id)
         hostile_row = self.galaxy.diplomacy.hostile_row(empire_id)
-        systems = self.galaxy.systems
-        for fleet in self.galaxy.fleets:
-            if fleet.owner_id in hostile_row and not fleet.is_missile:
-                if systems[fleet.target_id].owner_id == empire_id:
-                    threats[fleet.target_id] = threats.get(fleet.target_id, 0.0) + fleet.ships
-                if fleet.wormhole_duration and fleet.route_index < len(fleet.route):
-                    exit_id = fleet.route[fleet.route_index]
-                    if exit_id != fleet.target_id and self.galaxy.systems[exit_id].owner_id == empire_id:
-                        threats[exit_id] = threats.get(exit_id, 0.0) + fleet.ships
+        for system_id, fleet in self.galaxy.traffic.approaching(empire_id):
+            if fleet.owner_id in hostile_row:
+                threats[system_id] = threats.get(system_id, 0.0) + fleet.ships
         if key is not None:
             self._turn_threats[key] = threats
         return threats
@@ -150,17 +145,12 @@ class AIController:
         return max(0, int(min(system.ships * preferences.commitment(base), system.ships - self._local_reserve(system, preferences, threat))))
 
     def _nuclear_danger(self, system, empire_id):
-        return any(fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id)
-                   and system.pos.distance_to(self.galaxy.systems[fleet.target_id].pos) <= config.NUCLEAR_EFFECT_RADIUS
-                   for fleet in self.galaxy.fleets)
+        return any(self.galaxy.diplomacy.hostile(empire_id, missile.owner_id)
+                   and system.pos.distance_to(self.galaxy.systems[missile.target_id].pos) <= config.NUCLEAR_EFFECT_RADIUS
+                   for missile in self.galaxy.traffic.missiles)
 
     def _rank_nuclear_targets(self, targets: list[StarSystem], empire_id: int) -> list[StarSystem]:
-        fleet_grid = self.galaxy._build_fleet_grid()
-        scored = []
-        for system in targets:
-            score = self.galaxy.nuclear_target_score(empire_id, system, fleet_grid)
-            if score is not None:
-                scored.append((score, system))
+        scored = [(score, system) for score, system in zip(strike_scores(self.galaxy, empire_id, targets), targets) if score is not None]
         return [system for _, system in sorted(scored, key=lambda entry: entry[0], reverse=True)]
 
     def _consider_nuclear_launch(self, empire_id: int) -> None:
@@ -172,14 +162,7 @@ class AIController:
         if self.galaxy.nuclear_cooldown > 0.0:
             return
 
-        powers = sorted(
-            (
-                (self.galaxy.empire_ship_count(other.id), other.id, other.is_player)
-                for other in self.galaxy.empires
-                if other.alive
-            ),
-            reverse=True,
-        )
+        powers = sorted(((self.galaxy.empire_ship_count(other.id), other.id, other.is_player) for other in self.galaxy.living), reverse=True)
         if len(powers) < 2:
             return
 
@@ -217,18 +200,8 @@ class AIController:
             if self.rng.random() >= preferences.nuclear_chance():
                 return
 
-            targets = [
-                system for system in self.galaxy.systems
-                if system.owner_id == top_id
-                and system.id not in self.galaxy.nuked_grace
-            ]
-
-            if not targets:
-                targets = [
-                    system for system in self.galaxy.systems
-                    if system.owner_id == top_id
-                ]
-
+            held = self.galaxy.owned_systems(top_id)
+            targets = [system for system in held if system.id not in self.galaxy.nuked_grace] or held
             if not targets:
                 return
 
@@ -241,7 +214,7 @@ class AIController:
             if capital_id is None:
                 return
 
-            if self.galaxy._launch_nuclear(capital_id, target_system.id):
+            if self.galaxy._launch_nuclear(capital_id, target_system.id, vetted=True):
                 self.nuclear_lockouts[empire_id] = config.NUCLEAR_LAUNCH_LOCKOUT
                 self.dominance_detected.pop(pair, None)
 
@@ -262,9 +235,8 @@ class AIController:
             return
 
         adjacent = set(self._adjacent_enemy_empires(empire_id))
-        adjacent.update(fleet.owner_id for fleet in self.galaxy.fleets
-                        if not fleet.is_missile and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id)
-                        and self.galaxy.systems[fleet.target_id].owner_id == empire_id)
+        adjacent.update(fleet.owner_id for system_id, fleet in self.galaxy.traffic.approaching(empire_id)
+                        if system_id == fleet.target_id and self.galaxy.diplomacy.hostile(empire_id, fleet.owner_id))
         own_power = self.galaxy.empire_ship_count(empire_id)
         powers = sorted(
             ((self.galaxy.empire_ship_count(eid), eid) for eid in adjacent
@@ -289,16 +261,8 @@ class AIController:
         if remaining > 0 or self.rng.random() >= preferences.nuclear_chance():
             return
 
-        targets = [
-            system for system in self.galaxy.systems
-            if system.owner_id == target_id
-            and system.id not in self.galaxy.nuked_grace
-        ]
-        if not targets:
-            targets = [
-                system for system in self.galaxy.systems
-                if system.owner_id == target_id
-            ]
+        held = self.galaxy.owned_systems(target_id)
+        targets = [system for system in held if system.id not in self.galaxy.nuked_grace] or held
         if not targets:
             return
 
@@ -318,7 +282,7 @@ class AIController:
             if any(target.pos.distance_to(other.pos) < config.NUCLEAR_EFFECT_RADIUS for other in used_targets):
                 continue
 
-            if self.galaxy._launch_nuclear(capital_id, target.id, ignore_cooldown=True):
+            if self.galaxy._launch_nuclear(capital_id, target.id, ignore_cooldown=True, vetted=True):
                 launched += 1
                 used_targets.append(target)
 
@@ -327,20 +291,16 @@ class AIController:
             self.spite_detectors.pop(pair, None)
 
     def _adjacent_enemy_empires(self, empire_id: int) -> dict[int, float]:
-        border_ids: set[int] = set()
-        for system in self.galaxy.owned_systems(empire_id):
-            for nid in self.galaxy.neighbors[system.id]:
-                owner = self.galaxy.systems[nid].owner_id
-                if not self.galaxy.diplomacy.hostile(empire_id, owner):
-                    continue
-                border_ids.add(owner)
-        return {eid: self.galaxy.empire_ship_count(eid) for eid in border_ids}
+        hostile_row = self.galaxy.diplomacy.hostile_row(empire_id)
+        bordering = {node.owner_id for _, foreign in self.galaxy.territory.of(empire_id).border for node in foreign}
+        return {eid: self.galaxy.empire_ship_count(eid) for eid in bordering & hostile_row}
 
     def _identify_front_lines(self, empire_id: int) -> set[int]:
+        hostile_row = self.galaxy.diplomacy.hostile_row(empire_id)
         frontier: set[int] = set()
-        for system in self.galaxy.owned_systems(empire_id):
-            for nid in self.galaxy.neighbors[system.id]:
-                if self.galaxy.diplomacy.can_target(empire_id, self.galaxy.systems[nid].owner_id):
+        for system, foreign in self.galaxy.territory.of(empire_id).border:
+            for node in foreign:
+                if node.owner_id is None or node.owner_id in hostile_row:
                     frontier.add(system.id)
                     break
         return frontier
@@ -409,13 +369,7 @@ class AIController:
         return True
 
     def _count_adjacent_enemies(self, empire_id: int) -> int:
-        seen: set[int] = set()
-        for system in self.galaxy.owned_systems(empire_id):
-            for nid in self.galaxy.neighbors[system.id]:
-                owner = self.galaxy.systems[nid].owner_id
-                if self.galaxy.diplomacy.hostile(empire_id, owner):
-                    seen.add(owner)
-        return len(seen)
+        return len(self._adjacent_enemy_empires(empire_id))
 
     def _find_best_staging_point(self, empire_id: int, front_lines: set[int]) -> int | None:
         best: tuple[float, int] | None = None
@@ -453,7 +407,8 @@ class AIController:
     def _maintain_massing_campaign(self, empire_id: int, front_lines: set[int]):
         if empire_id not in self.massing_focus or self.massing_focus[empire_id] is None:
             return
-        if not self.galaxy.diplomacy.hostile(empire_id, self.massing_focus.get(empire_id)):
+        focus_id = self.massing_focus[empire_id]
+        if self.galaxy.empires[focus_id].alive and not self.galaxy.diplomacy.hostile(empire_id, focus_id):
             self.massing_focus[empire_id] = None
             self.massing_stage_point[empire_id] = None
             return
@@ -473,7 +428,7 @@ class AIController:
             return
         exposed = self.galaxy.wormholes.endpoint_threats(empire_id)
         routed = 0
-        for system in self.galaxy.owned_systems(empire_id):
+        for system in self.galaxy.territory.of(empire_id).systems:
             if system.id == stage_id:
                 continue
             if system.id in self.galaxy.gathering_points:
@@ -497,7 +452,7 @@ class AIController:
     def _execute_massing_assault(self, empire_id: int) -> None:
         focus_id = self.massing_focus.get(empire_id)
         stage_id = self.massing_stage_point.get(empire_id)
-        if focus_id is None or stage_id is None or not self.galaxy.diplomacy.hostile(empire_id, focus_id):
+        if focus_id is None or stage_id is None or (self.galaxy.empires[focus_id].alive and not self.galaxy.diplomacy.hostile(empire_id, focus_id)):
             return
 
         staging_power = self.galaxy.systems[stage_id].ships
@@ -584,34 +539,30 @@ class AIController:
         expansions = self._try_wormhole_expansion(empire_id, budget)
         preferences = self.preferences(empire_id)
         shared = self.galaxy.alliances.enemy_for(empire_id)
-        owned = self.galaxy.owned_systems(empire_id)
+        border = self.galaxy.territory.of(empire_id).border
         threats = self._incoming_threats(empire_id)
         own_power = self.galaxy.empire_ship_count(empire_id)
         hostile_row = self.galaxy.diplomacy.hostile_row(empire_id)
-        systems = self.galaxy.systems
-        neighbors = self.galaxy.neighbors
-        reinforcements = {}
-        for fleet in self.galaxy.fleets:
-            if fleet.owner_id in hostile_row and not fleet.is_missile and systems[fleet.target_id].owner_id == fleet.owner_id:
-                reinforcements[fleet.target_id] = reinforcements.get(fleet.target_id, 0.0) + fleet.ships
-        opportunities = {}
-        for enemy_id in hostile_row:
-            enemy = self.galaxy.empires[enemy_id]
-            opportunities[enemy_id] = preferences.opportunity(self.galaxy.empire_ship_count(enemy_id), own_power, enemy.happiness)
+        reinforcements = self.galaxy.traffic.reinforcements
+
+        @cache
+        def opportunity(enemy_id):
+            return preferences.opportunity(self.galaxy.empire_ship_count(enemy_id), own_power, self.galaxy.empires[enemy_id].happiness)
+
         if shared is not None:
-            owned.sort(key=lambda system: not any(self.galaxy.systems[nid].owner_id == shared for nid in self.galaxy.neighbors[system.id]))
+            border = sorted(border, key=lambda entry: not any(node.owner_id == shared for node in entry[1]))
         threshold = preferences.attack_threshold()
         ratio = preferences.attack_ratio()
         fall = self.fallibility
         fallible = fall.scale(empire_id) > 0.0
-        for system in owned:
+        for system, foreign in border:
             if expansions >= budget:
                 break
             if system.ships < threshold:
                 continue
             if fallible and self._resting(empire_id, system):
                 continue
-            targets = [nid for nid in neighbors[system.id] if systems[nid].owner_id is None or systems[nid].owner_id in hostile_row]
+            targets = [node for node in foreign if node.owner_id is None or node.owner_id in hostile_row]
             if not targets:
                 continue
             amount = self._attack_amount(system, preferences, 0.9, threats.get(system.id, 0.0))
@@ -620,8 +571,8 @@ class AIController:
             if amount < 1:
                 continue
             candidates = []
-            for nid in targets:
-                neighbor = systems[nid]
+            for neighbor in targets:
+                nid = neighbor.id
                 if fallible and fall.overlooks(empire_id, neighbor):
                     continue
                 defending_force = (neighbor.ships + reinforcements.get(nid, 0.0) * config.PERSONALITY_INBOUND_ENEMY_WEIGHT) * fall.perceived(empire_id, neighbor)
@@ -631,7 +582,7 @@ class AIController:
                 if neighbor.owner_id is None:
                     bonus = config.AI_NEUTRAL_PRIORITY_BONUS + config.PERSONALITY_NEUTRAL_BONUS * preferences.factor("neutral_priority")
                 else:
-                    bonus = config.PERSONALITY_OPPORTUNITY_BONUS * opportunities.get(neighbor.owner_id, 0.0)
+                    bonus = config.PERSONALITY_OPPORTUNITY_BONUS * opportunity(neighbor.owner_id)
                     bonus += config.PERSONALITY_OPPORTUNITY_BONUS * preferences.value("opportunism") / (1 + neighbor.ships / 20.0)
                     defection = self.galaxy.recent_defections.get((empire_id, nid))
                     if defection and defection[0] == neighbor.owner_id:
@@ -668,13 +619,9 @@ class AIController:
             for fleet in self.galaxy.fleets:
                 if not fleet.is_missile and fleet.owner_id == empire_id and fleet.target_id in portal_targets:
                     reinforcements[fleet.target_id] = reinforcements.get(fleet.target_id, 0.0) + fleet.ships
-        defenders: list[int] = []
-        for system in self.galaxy.owned_systems(empire_id):
-            if system.id in front_lines or system.id in exposed:
-                continue
-            if system.ships - preferences.reserve(config.AI_REAR_GUARD_MAX) < 1.0:
-                continue
-            defenders.append(system.id)
+        guard = preferences.reserve(config.AI_REAR_GUARD_MAX)
+        defenders = {system.id for system in self.galaxy.territory.of(empire_id).systems
+                     if system.ships - guard >= 1.0 and system.id not in front_lines and system.id not in exposed}
         if not defenders:
             return
 
@@ -696,7 +643,7 @@ class AIController:
                     if other in defenders and systems[other].owner_id == empire_id:
                         direct.add(other)
             responders = sorted(direct)[:count]
-            responders.extend(self.galaxy.nearest_diplomatic_sources(target_id, empire_id, (sid for sid in defenders if sid not in direct), count - len(responders), temporary=False))
+            responders.extend(self.galaxy.nearest_diplomatic_sources(target_id, empire_id, defenders - direct if direct else defenders, count - len(responders), temporary=False))
             for responder_id in responders:
                 responder = systems[responder_id]
                 amount = int(min(responder.ships - preferences.reserve(config.AI_REAR_GUARD_MAX), responder.ships * min(0.9, config.AI_REAR_SEND_PERCENT / 100.0 * preferences.factor("defense"))))
@@ -757,11 +704,8 @@ class AIController:
 
         border = [
             system
-            for system in self.galaxy.owned_systems(empire_id)
-            if any(
-                self.galaxy.systems[nid].owner_id == target.owner_id
-                for nid in self.galaxy.neighbors[system.id]
-            )
+            for system, foreign in self.galaxy.territory.of(empire_id).border
+            if any(node.owner_id == target.owner_id for node in foreign)
         ]
         preferences = self.preferences(empire_id)
         threats = self._incoming_threats(empire_id)
@@ -790,7 +734,7 @@ class AIController:
         threats = self._incoming_threats(empire_id)
         exposed = self.galaxy.wormholes.endpoint_threats(empire_id)
         defense_priority = {fid: config.PERSONALITY_FRONT_REINFORCE_BONUS * preferences.value("defensiveness") * min(1.0, (threats.get(fid, 0.0) + sum(self.galaxy.systems[nid].ships for nid in self.galaxy.neighbors[fid] if self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id))) / max(1.0, self.galaxy.systems[fid].ships + 20.0)) for fid in front_lines}
-        for system in self.galaxy.owned_systems(empire_id):
+        for system in self.galaxy.territory.of(empire_id).systems:
             if dispatches >= config.AI_MAX_REAR_DISPATCHES:
                 break
             if system.id in front_lines or system.id in exposed:
@@ -825,8 +769,8 @@ class AIController:
         own = self.galaxy.empire_ship_count(empire_id)
         candidates = set()
         hostile_front = False
-        for system in self.galaxy.owned_systems(empire_id):
-            for neighbor in self.galaxy.get_neighbors(system.id):
+        for _, foreign in self.galaxy.territory.of(empire_id).border:
+            for neighbor in foreign:
                 if self.galaxy.diplomacy.hostile(empire_id, neighbor.owner_id):
                     hostile_front = True
                 elif neighbor.owner_id not in (None, empire_id) and not self.galaxy.alliances.allied(empire_id, neighbor.owner_id):
@@ -919,8 +863,8 @@ class AIController:
         yield 10
 
         if not strategic and self.blitz_target.get(empire_id) is None:
-            border_ids = {nid for system in self.galaxy.owned_systems(empire_id) for nid in self.galaxy.neighbors[system.id]
-                          if self.galaxy.diplomacy.hostile(empire_id, self.galaxy.systems[nid].owner_id)}
+            border_ids = {node.id for _, foreign in self.galaxy.territory.of(empire_id).border for node in foreign
+                          if self.galaxy.diplomacy.hostile(empire_id, node.owner_id)}
             border_targets = [self.galaxy.systems[sid] for sid in sorted(border_ids)]
             if border_targets:
                 preferred = [system for system in border_targets if system.owner_id == shared]

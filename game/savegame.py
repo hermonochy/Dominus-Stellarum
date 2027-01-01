@@ -186,8 +186,8 @@ def save_game(
         "next_fleet_id": galaxy.next_fleet_id,
         "next_empire_id": galaxy.next_empire_id,
         "gathering_points": sorted(galaxy.gathering_points),
-        "new_ship_accum": galaxy.new_ship_accum,
-        "accum_owner": galaxy._accum_owner,
+        "new_ship_accum": dict(enumerate(galaxy.new_ship_accum.tolist())),
+        "accum_owner": {system_id: owner - 1 for system_id, owner in enumerate(galaxy._accum_owner.tolist()) if owner},
         "active_combat": galaxy.active_combat,
         "autopilot": galaxy.autopilot,
         "player_succession_complete": galaxy.player_succession_complete,
@@ -198,7 +198,7 @@ def save_game(
         "original_starts": galaxy.original_starts,
         "casualty_accum": galaxy._casualty_accum,
         "recent_defections": galaxy.recent_defections,
-        "prev_owners": galaxy._prev_owners,
+        "prev_owners": dict(enumerate(galaxy._prev_owners)),
         "sim_time": galaxy.sim_time,
         "colonization_history": galaxy.colonization_history,
         "colonization_start": galaxy.colonization_start,
@@ -523,18 +523,16 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         for owner_id, entry in snapshot["command_ships"]
     }
 
-    galaxy.edges = edges
+    galaxy._connect(edges)
     galaxy.command.ai_relocation_cooldowns = dict(state["command_ai_relocation_cooldowns"])
-    galaxy.neighbors = {system.id: set() for system in galaxy.systems}
-    for first, second in edges:
-        galaxy.neighbors[first].add(second)
-        galaxy.neighbors[second].add(first)
 
     galaxy.next_fleet_id = int(state["next_fleet_id"])
     galaxy.next_empire_id = int(state["next_empire_id"])
     galaxy.gathering_points = set(state["gathering_points"])
-    galaxy.new_ship_accum = dict(state["new_ship_accum"])
-    galaxy._accum_owner = dict(state["accum_owner"])
+    for system_id, accumulated in state["new_ship_accum"].items():
+        galaxy.new_ship_accum[system_id] = accumulated
+    for system_id, owner in state["accum_owner"].items():
+        galaxy._accum_owner[system_id] = 0 if owner is None else owner + 1
     galaxy.active_combat = dict(state["active_combat"])
     galaxy.autopilot = bool(state["autopilot"])
     galaxy.player_succession_complete = bool(state["player_succession_complete"])
@@ -550,7 +548,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
     galaxy._build_rebirth_regions()
     galaxy._casualty_accum = dict(state["casualty_accum"])
     galaxy.recent_defections = dict(state.get("recent_defections", {}))
-    galaxy._prev_owners = dict(state["prev_owners"])
+    galaxy._prev_owners = [state["prev_owners"].get(system.id, system.owner_id) for system in galaxy.systems]
     galaxy.sim_time = float(state["sim_time"])
     galaxy.colonization_history = {int(key): list(value) for key, value in state["colonization_history"].items()}
     galaxy.colonization_start = dict(state["colonization_start"])
@@ -584,10 +582,7 @@ def restore_galaxy(snapshot: dict) -> Galaxy:
         for _, entry in sorted(snapshot["explosions"], key=lambda item: item[0])
         if not entry.get("aborted", False)
     ]
-    galaxy.path_cache = {}
-    galaxy._ship_count_cache = None
-    galaxy.spatial_grid = {}
-    galaxy._build_spatial_grid()
+    galaxy.rebuild_indices()
     galaxy.diplomacy.restore(state.get("diplomacy"), active_empire_indices, roster)
     config.PLAYER_ID = player_id
     galaxy.alliances.restore(state.get("alliances"))

@@ -1,37 +1,287 @@
 from __future__ import annotations
 
-from collections import deque
+from bisect import bisect_left, insort
+from collections import Counter
 import colorsys
 import math
 import random
 from typing import Optional
 
+import numpy as np
 import pygame
 
 from . import config
-
-try:
-    import numpy as np
-except ImportError:
-    np = None
-from .combat import fire_at_target, gun_range, resolve_fleet_arrival
+from .combat import EngagementFinder, fire_at_target, gun_range, resolve_fleet_arrival, strike_scores
 from .command import CommandDirector
 from .diplomacy import Diplomacy
 from .alliance import AllianceDirector
 from .achievements import CampaignAchievements
+from .routes import RouteFinder
 from .wormholes import WormholeDirector
 from .personality import Preferences, profile_for
-from .models import CombatImpact, CombatShot, Empire, Explosion, Fleet, StarSystem
-from .galaxy_generation import GalaxyLayout, generate_random_galaxy, resolve_empire_starts
+from .models import CombatImpact, CombatShot, Empire, Explosion, Fleet, Headcount, StarSystem, count_systems
+from .galaxy_generation import GalaxyLayout, PointGrid, generate_random_galaxy, resolve_empire_starts
 
-class _HostileRows:
-    __slots__ = ("diplomacy",)
 
-    def __init__(self, diplomacy):
-        self.diplomacy = diplomacy
+class Territory:
+    """One empire's holdings and what follows from them alone. Replaced whenever those holdings change."""
 
-    def __getitem__(self, empire_id):
-        return self.diplomacy.hostile_row(empire_id)
+    __slots__ = ("systems", "border", "_neighbors", "_levels", "_components", "_components_revision")
+
+    def __init__(self, systems=(), border=(), neighbors=None):
+        self.systems = systems
+        self.border = border
+        self._neighbors = neighbors
+        self._levels = None
+        self._components = None
+        self._components_revision = None
+
+    @property
+    def levels(self):
+        """System ids grouped by distance from the border; levels[0] is the border itself."""
+        if self._levels is None:
+            unplaced = {system.id for system in self.systems}
+            level = [system.id for system, _ in self.border] or list(unplaced)
+            unplaced.difference_update(level)
+            self._levels = []
+            neighbors = self._neighbors
+            while level:
+                self._levels.append(level)
+                deeper = []
+                if unplaced:
+                    for current in level:
+                        for neighbor in neighbors[current]:
+                            if neighbor in unplaced:
+                                unplaced.discard(neighbor)
+                                deeper.append(neighbor)
+                level = deeper
+        return self._levels
+
+    def component(self, system_id, graph, revision):
+        """Systems of this empire that can be reached from system_id without leaving its territory."""
+        if self._components_revision != revision:
+            self._components = {}
+            self._components_revision = revision
+        component = self._components.get(system_id)
+        if component is None:
+            outside = {system.id for system in self.systems}
+            if system_id not in outside:
+                return frozenset()
+            outside.discard(system_id)
+            component = {system_id}
+            stack = [system_id]
+            while stack and outside:
+                for neighbor in graph[stack.pop()]:
+                    if neighbor in outside:
+                        outside.discard(neighbor)
+                        component.add(neighbor)
+                        stack.append(neighbor)
+            self._components.update(dict.fromkeys(component, component))
+        return component
+
+
+EMPTY = Territory()
+
+
+class TerritoryIndex:
+    """Tracks who owns what. refresh() only touches the empires and systems around an ownership change.
+
+    Galaxy refreshes it during every step. Code that changes owner_id at any other time has to call refresh() itself.
+    """
+
+    def __init__(self, galaxy):
+        self.galaxy = galaxy
+        self.version = 0
+        self.owners = None
+        self._members = {}
+        self._rims = {}
+        self._rim_ids = {}
+        self._views = {}
+
+    def invalidate(self):
+        self.owners = None
+
+    def refresh(self):
+        owners = [system.owner_id for system in self.galaxy.systems]
+        previous = self.owners
+        if owners == previous:
+            return False
+        self.version += 1
+        self.owners = owners
+        if previous is None or len(previous) != len(owners):
+            self._rebuild()
+            return True
+        neighbors = self.galaxy.neighbors
+        members = self._members
+        disturbed = set()
+        for system_id, old in enumerate(previous):
+            new = owners[system_id]
+            if old == new:
+                continue
+            disturbed.add(system_id)
+            disturbed.update(neighbors[system_id])
+            if old is not None:
+                held = members[old]
+                del held[bisect_left(held, system_id)]
+                self._drop_rim(old, system_id)
+                self._views.pop(old, None)
+            if new is not None:
+                insort(members.setdefault(new, []), system_id)
+                self._views.pop(new, None)
+        for system_id in disturbed:
+            if owners[system_id] is not None:
+                self._update_rim(system_id)
+        return True
+
+    def _rebuild(self):
+        self._members = {}
+        self._rims = {}
+        self._rim_ids = {}
+        self._views = {}
+        for system_id, owner in enumerate(self.owners):
+            if owner is not None:
+                self._members.setdefault(owner, []).append(system_id)
+                self._update_rim(system_id)
+
+    def _drop_rim(self, owner, system_id):
+        if self._rims.get(owner, {}).pop(system_id, None) is not None:
+            held = self._rim_ids[owner]
+            del held[bisect_left(held, system_id)]
+
+    def _update_rim(self, system_id):
+        owner = self.owners[system_id]
+        systems = self.galaxy.systems
+        foreign = tuple([systems[nid] for nid in self.galaxy.neighbors[system_id] if self.owners[nid] != owner])
+        if not foreign:
+            self._drop_rim(owner, system_id)
+            return
+        rim = self._rims.setdefault(owner, {})
+        if system_id not in rim:
+            insort(self._rim_ids.setdefault(owner, []), system_id)
+        rim[system_id] = foreign
+
+    def of(self, empire_id):
+        view = self._views.get(empire_id)
+        if view is None:
+            members = self._members.get(empire_id)
+            if not members:
+                return EMPTY
+            systems = self.galaxy.systems
+            rim = self._rims.get(empire_id, {})
+            view = self._views[empire_id] = Territory(
+                [systems[sid] for sid in members],
+                [(systems[sid], rim[sid]) for sid in self._rim_ids.get(empire_id, ())],
+                self.galaxy.neighbors,
+            )
+        return view
+
+    def count(self, empire_id):
+        return len(self._members.get(empire_id, ()))
+
+    def holders(self):
+        return [empire_id for empire_id, members in self._members.items() if members]
+
+    def frontiers(self):
+        """Empires that share at least one hyperlane, as {empire: {neighbouring empires}}."""
+        owners = self.owners
+        borders = {}
+        for empire_id, rim in self._rims.items():
+            touching = {owners[node.id] for foreign in rim.values() for node in foreign}
+            touching.discard(None)
+            if touching:
+                borders[empire_id] = touching
+        return borders
+
+
+class TrafficIndex:
+    """Groups fleets in flight by the system they are heading for.
+
+    Valid while ownership is fixed, i.e. between simulation steps. Fleets launched in the meantime
+    are picked up on the next lookup.
+    """
+
+    def __init__(self, galaxy):
+        self.galaxy = galaxy
+        self.invalidate()
+
+    def invalidate(self):
+        self._seen = 0
+        self._approaching = {}
+        self._missiles = []
+        self._reinforcements = {}
+
+    def _catch_up(self):
+        fleets = self.galaxy.fleets
+        if self._seen == len(fleets):
+            return
+        systems = self.galaxy.systems
+        approaching = self._approaching
+        reinforcements = self._reinforcements
+        for fleet in fleets[self._seen:] if self._seen else fleets:
+            if fleet.is_missile:
+                self._missiles.append(fleet)
+                continue
+            target = fleet.target_id
+            owner = systems[target].owner_id
+            if owner is not None:
+                if owner == fleet.owner_id:
+                    reinforcements[target] = reinforcements.get(target, 0.0) + fleet.ships
+                elif owner in approaching:
+                    approaching[owner].append((target, fleet))
+                else:
+                    approaching[owner] = [(target, fleet)]
+            if fleet.wormhole_duration and fleet.route_index < len(fleet.route):
+                exit_id = fleet.route[fleet.route_index]
+                owner = systems[exit_id].owner_id
+                if exit_id != target and owner is not None and owner != fleet.owner_id:
+                    approaching.setdefault(owner, []).append((exit_id, fleet))
+        self._seen = len(fleets)
+
+    def approaching(self, empire_id):
+        """(system id, fleet) for foreign warfleets bound for, or emerging at, this empire's systems."""
+        self._catch_up()
+        return self._approaching.get(empire_id, ())
+
+    @property
+    def missiles(self):
+        self._catch_up()
+        return self._missiles
+
+    @property
+    def reinforcements(self):
+        """Ships each owned system has on the way from its own empire."""
+        self._catch_up()
+        return self._reinforcements
+
+
+def to_lab(colors):
+    """CIE L*a*b* coordinates for a sequence of 8-bit RGB colours."""
+    rgb = np.asarray(colors, dtype=np.float64) / 255.0
+    red, green, blue = np.where(rgb > 0.04045, ((rgb + 0.055) / 1.055) ** 2.4, rgb / 12.92).T
+    xyz = np.array((
+        (red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047,
+        red * 0.2126729 + green * 0.7151522 + blue * 0.0721750,
+        (red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883,
+    ))
+    x, y, z = np.where(xyz > 0.0088564517, np.cbrt(xyz), 7.787037 * xyz + 16.0 / 116.0)
+    return np.stack((116.0 * y - 16.0, 500.0 * (x - y), 200.0 * (y - z)), axis=1)
+
+
+def palette(hue_offset, saturations=(0.72, 0.86, 1.0), brightnesses=(0.58, 0.72, 0.86, 1.0)):
+    """Vivid colours at every five degrees of hue, starting from hue_offset."""
+    colors = []
+    for step in range(72):
+        hue = ((step * 5.0 + hue_offset) % 360.0) / 360.0
+        for saturation in saturations:
+            for brightness in brightnesses:
+                colors.append(tuple([round(channel * 255) for channel in colorsys.hsv_to_rgb(hue, saturation, brightness)]))
+    return colors
+
+
+def most_distinct(candidates, taken):
+    """The candidate whose nearest taken colour is perceptually furthest away."""
+    gaps = to_lab(candidates)[:, None, :] - to_lab(taken)[None, :, :]
+    return candidates[int((gaps ** 2).sum(axis=2).min(axis=1).argmax())]
 
 
 class Galaxy:
@@ -43,6 +293,7 @@ class Galaxy:
         self.empire_count = config.EMPIRE_COUNT
         self.systems: list[StarSystem] = []
         self.empires: list[Empire] = []
+        self.living: list[Empire] = []
         self.fleets: list[Fleet] = []
         self.combat_shots: list[CombatShot] = []
         self.combat_impacts: list[CombatImpact] = []
@@ -53,8 +304,8 @@ class Galaxy:
         self.neighbors: dict[int, set[int]] = {}
         self.next_fleet_id = 0
         self.gathering_points: set[int] = set()
-        self.new_ship_accum: dict[int, float] = {}
-        self._accum_owner: dict[int, Optional[int]] = {}
+        self.new_ship_accum = np.zeros(0)
+        self._accum_owner = np.zeros(0, dtype=np.int64)
         self.active_combat: dict[int, float] = {}
         self.autopilot = False
         self.player_succession_complete = False
@@ -69,7 +320,7 @@ class Galaxy:
         self.next_empire_id = 0
         self._casualty_accum: dict[int, float] = {}
         self.recent_defections: dict[tuple[int, int], tuple[int, float]] = {}
-        self._prev_owners: dict[int, Optional[int]] = {}
+        self._prev_owners: list[Optional[int]] = []
         self.sim_time = 0.0
         self.colonization_history: dict[int, list[float]] = {}
         self.colonization_start: dict[int, float] = {}
@@ -78,19 +329,17 @@ class Galaxy:
 
         self.grid_cell_size = config.COMBAT_RANGE * 2.0
         self.spatial_grid: dict[tuple[int, int], list[int]] = {}
-        self._ai_owned = None
-        self._static_combat_nearby = {}
-        self._combat_arrays = None
-        self._hostile_matrix = None
-        self._hostile_matrix_key = None
-        self.path_cache: dict[tuple[int, int, bool], Optional[tuple[int, ...]]] = {}
-        self._owner_version = 0
+        # True between steps, while ownership is fixed and territory, traffic and cached routes describe it exactly.
+        self.settled = False
+        self._empires_fell = False
         self.view_version = 0
-        self._owner_snapshot = None
-        self._passable_version = -1
-        self._passable_cache = {}
-        self._route_caches = [[None, {}], [None, {}]]
-        self._ship_count_cache: Optional[dict[int, float]] = None
+        self.territory = TerritoryIndex(self)
+        self.traffic = TrafficIndex(self)
+        self.routes = RouteFinder(self)
+        self.engagements = EngagementFinder(self)
+        self._system_points = None
+        self._legs: list[dict[int, tuple]] = []
+        self._ship_count_cache: Optional[list[float]] = None
         self._combat_tick_accum = 0.0
         self._combat_tick_visual_accum = 0.0
         self._gather_dispatch_timers: dict[int, float] = {}
@@ -102,6 +351,7 @@ class Galaxy:
         self._manual_depot_captures = set()
         self.systems.clear()
         self.empires.clear()
+        self.living = []
         self.fleets.clear()
         self.combat_shots.clear()
         self.combat_impacts.clear()
@@ -112,8 +362,6 @@ class Galaxy:
         self.neighbors.clear()
         self.next_fleet_id = 0
         self.gathering_points.clear()
-        self.new_ship_accum.clear()
-        self._accum_owner.clear()
         self.active_combat.clear()
         self.autopilot = False
         self.player_succession_complete = False
@@ -124,11 +372,6 @@ class Galaxy:
         self.next_empire_id = 0
         self._casualty_accum.clear()
         self.recent_defections.clear()
-        self.spatial_grid.clear()
-        self.path_cache.clear()
-        self._ai_owned = None
-        self._static_combat_nearby.clear()
-        self._combat_arrays = None
         self._ship_count_cache = None
         self._combat_tick_accum = 0.0
         self._combat_tick_visual_accum = 0.0
@@ -143,6 +386,8 @@ class Galaxy:
         self.empire_count = len(self._active_empire_indices)
         layout.validate(playable=True, empire_indices=self._active_empire_indices)
         self._install_layout(layout)
+        self.new_ship_accum = np.zeros(len(self.systems))
+        self._accum_owner = np.zeros(len(self.systems), dtype=np.int64)
         self.wormholes.reset()
         self.wormholes.install_permanent((self._layout_index[a], self._layout_index[b]) for a, b in layout.permanent_wormholes)
         self._place_nuclear_depots(layout)
@@ -152,10 +397,10 @@ class Galaxy:
         self._assign_starts(layout)
         self.original_starts = {system.owner_id: system.id for system in self.systems if system.owner_id is not None}
         self._build_rebirth_regions()
+        self.rebuild_indices()
         self.command.initialize()
         self.diplomacy.sync()
-        self._build_spatial_grid()
-        self._prev_owners = {system.id: system.owner_id for system in self.systems}
+        self._prev_owners = [system.owner_id for system in self.systems]
         for system in self.systems:
             if system.owner_id is not None:
                 self.colonization_origin.setdefault(system.owner_id, set()).add(system.id)
@@ -176,12 +421,42 @@ class Galaxy:
             )
             for spec in ordered
         ]
-        self.edges = {tuple(sorted((index[a], index[b]))) for a, b in layout.edges}
+        self._connect({tuple(sorted((index[a], index[b]))) for a, b in layout.edges})
+        self._layout_index = index
+
+    def _connect(self, edges) -> None:
+        self.edges = edges
         self.neighbors = {system.id: set() for system in self.systems}
-        for a, b in self.edges:
+        for a, b in edges:
             self.neighbors[a].add(b)
             self.neighbors[b].add(a)
-        self._layout_index = index
+        self.routes.reset()
+
+    def rebuild_indices(self) -> None:
+        """Re-derives every lookup structure. Call after replacing systems, empires or fleets wholesale."""
+        self.living = [empire for empire in self.empires if empire.alive]
+        self._legs = [{} for _ in self.systems]
+        self._ship_count_cache = None
+        self._system_points = None
+        self._build_spatial_grid()
+        self.engagements.reset()
+        self.traffic.invalidate()
+        self.territory.invalidate()
+        self._settle()
+
+    def system_points(self) -> PointGrid:
+        if self._system_points is None:
+            self._system_points = PointGrid(
+                np.array([system.pos.x for system in self.systems], dtype=np.float64),
+                np.array([system.pos.y for system in self.systems], dtype=np.float64),
+                self.grid_cell_size,
+            )
+        return self._system_points
+
+    def _settle(self) -> None:
+        self.territory.refresh()
+        self.traffic.invalidate()
+        self.settled = True
 
     def _assign_starts(self, layout: GalaxyLayout) -> None:
         assigned = resolve_empire_starts(layout, self._active_empire_indices)
@@ -199,7 +474,7 @@ class Galaxy:
             self._rebirth_regions[empire_id] = {system.id for system in nearest[:config.REBIRTH_REGION_SIZE]}
 
     def _rebirth_candidate(self, spark_id):
-        active = {empire.reborn_from for empire in self.empires if empire.is_rebel and empire.alive}
+        active = {empire.reborn_from for empire in self.living if empire.is_rebel}
         eligible = [self.empires[empire_id] for empire_id, region in self._rebirth_regions.items()
                     if spark_id in region and not self.empires[empire_id].alive and empire_id not in active]
         if eligible and self.rng.random() < config.REBIRTH_CHANCE:
@@ -282,10 +557,14 @@ class Galaxy:
         self._prune_colonization_history()
         self._produce_ships(dt)
         yield
-        self.diplomacy.begin()
+        if self._empires_fell:
+            self._forget_fallen()
+        before = Headcount(self)
+        self.diplomacy.begin(before)
         if self.achievements.track_military and not self.achievements.had_military:
             self.achievements.observe_military(self.diplomacy.totals["military"].get(self.achievements.player, 0.0))
-        forces_before = self._snapshot_forces()
+        self.settled = False
+        self.traffic.invalidate()
         self._update_fleets(dt)
         yield
         self._combat_tick_accum += dt
@@ -297,9 +576,11 @@ class Galaxy:
             self._combat_tick_accum = 0.0
             self._combat_tick_visual_accum = 0.0
             yield from self._update_standoff_combat(combat_dt, combat_visual_dt)
-        self._resolve_casualties(forces_before)
+        after = Headcount(self)
+        self._resolve_casualties(before, after)
+        self._ship_count_cache = after.totals()
         self._resolve_captures()
-        self._refresh_owner_version()
+        self.territory.refresh()
         yield
         self._update_happiness(dt)
         yield
@@ -309,7 +590,7 @@ class Galaxy:
         self.diplomacy.flush()
         self.command.update(dt)
         self._update_empire_status(achievement_step=True, achievement_final=achievement_final)
-        self._refresh_owner_version()
+        self._settle()
         self.diplomacy.end()
         self.alliances.validate()
         self._ship_count_cache = None
@@ -334,6 +615,7 @@ class Galaxy:
                     definition_id=source_index,
                 )
             )
+        self.living = list(self.empires)
         self.next_empire_id = len(self.empires)
         config.PLAYER_ID = self._active_empire_indices.index(player_index)
 
@@ -413,69 +695,69 @@ class Galaxy:
         return min(1.0, max(0.0, ramp * ramp))
 
     def _produce_ships(self, dt: float) -> None:
-        owned_counts: dict[int, int] = {}
-        total_systems = len(self.systems)
-        for system in self.systems:
-            if system.owner_id is None:
+        systems = self.systems
+        owners, ships = count_systems(systems)
+        held = owners > 0
+        counts = np.bincount(owners, minlength=len(self.empires) + 1)
+        for system_id in np.flatnonzero(held & (owners != self._accum_owner)).tolist():
+            self._accum_owner[system_id] = owners[system_id]
+            self.new_ship_accum[system_id] = 0.0
+            self._begin_colonization(systems[system_id], int(counts[owners[system_id]]))
+
+        efficiency = np.zeros(len(counts))
+        for owner in np.flatnonzero(counts[1:]).tolist():
+            efficiency[owner + 1] = self._empire_production_efficiency(int(counts[owner + 1]), len(systems))
+        combat_penalty = np.ones(len(systems))
+        for system_id, intensity in self.active_combat.items():
+            combat_penalty[system_id] = max(0.3, 1.0 - intensity * 0.1)
+        colonization = np.ones(len(systems))
+        for system_id in list(self.colonization_start):
+            colonization[system_id] = self._colonization_output(systems[system_id])
+
+        production = np.array([system.production for system in systems], dtype=np.float64)
+        gain = production * dt * efficiency[owners] * combat_penalty * colonization
+        self.new_ship_accum += gain
+        for system, total in zip(systems, (ships + gain).tolist()):
+            system.ships = total
+
+        cooling = dt * 2.0
+        self.active_combat = {system_id: intensity - cooling for system_id, intensity in self.active_combat.items() if intensity > cooling}
+        if self.gathering_points:
+            self._run_gathering(self.territory.of(config.PLAYER_ID).systems, dt)
+
+    def _run_gathering(self, systems: list[StarSystem], dt: float) -> None:
+        for system in systems:
+            system_id = system.id
+            if system_id in self.gathering_points:
                 continue
-            owned_counts[system.owner_id] = owned_counts.get(system.owner_id, 0) + 1
-
-        efficiencies = {owner: self._empire_production_efficiency(count, total_systems) for owner, count in owned_counts.items()}
-        for system in self.systems:
-            if system.owner_id is None:
-                continue
-            if self._accum_owner.get(system.id) != system.owner_id:
-                self._accum_owner[system.id] = system.owner_id
-                self.new_ship_accum[system.id] = 0.0
-                self._begin_colonization(system, owned_counts[system.owner_id])
-            efficiency = efficiencies[system.owner_id]
-            colonization_output = self._colonization_output(system)
-
-            active_penalty = 1.0
-            if system.id in self.active_combat:
-                active_penalty = max(0.3, 1.0 - self.active_combat[system.id] * 0.1)
-
-            gain = system.production * dt * efficiency * active_penalty * colonization_output
-            system.ships += gain
-
-            self.new_ship_accum[system.id] = self.new_ship_accum.get(system.id, 0.0) + gain
-            self.active_combat[system.id] = max(0.0, self.active_combat.get(system.id, 0.0) - dt * 2.0)
-
-            if system.owner_id == config.PLAYER_ID and self.gathering_points and system.id not in self.gathering_points:
-                timer = self._gather_dispatch_timers.get(system.id, 0.0) - dt
-                if timer <= 0.0:
-                    self._gather_dispatch_timers[system.id] = config.GATHERING_DISPATCH_INTERVAL
-                    if self.new_ship_accum.get(system.id, 0.0) >= config.SHIP_DISPATCH_THRESHOLD:
-                        self._dispatch_accumulated(system)
-                else:
-                    self._gather_dispatch_timers[system.id] = timer
+            timer = self._gather_dispatch_timers.get(system_id, 0.0) - dt
+            if timer <= 0.0:
+                timer = config.GATHERING_DISPATCH_INTERVAL
+                if self.new_ship_accum[system_id] >= config.SHIP_DISPATCH_THRESHOLD:
+                    self._dispatch_accumulated(system)
+            self._gather_dispatch_timers[system_id] = timer
 
     def _dispatch_accumulated(self, system: StarSystem) -> None:
-        accumulated = self.new_ship_accum[system.id]
+        accumulated = float(self.new_ship_accum[system.id])
         amount = min(int(accumulated), int(system.ships))
         if amount < 1:
             return
         empire_id = system.owner_id
         best_score = None
         best_sid = None
-        best_route = None
         for sid in self.gathering_points:
-            if sid == system.id:
+            hops = self.routes.safe_hops(system.id, sid, empire_id)
+            if hops is None:
                 continue
             target = self.systems[sid]
             pool = target.ships if target.owner_id == empire_id else 0.0
-            route = self._safe_route(system.id, sid, empire_id)
-            if route is None:
-                continue
-            hops = len(route) - 1
             score = config.GATHER_HOP_WEIGHT * hops + config.GATHER_SHIP_WEIGHT * pool
             if best_score is None or score < best_score:
                 best_score = score
                 best_sid = sid
-                best_route = route
         if best_sid is None:
             return
-        if self._launch_exact(system.id, best_sid, amount, best_route):
+        if self._launch_exact(system.id, best_sid, amount, self._safe_route(system.id, best_sid, empire_id)):
             self.new_ship_accum[system.id] = accumulated - amount
 
     def _launch_exact(self, source_id: int, target_id: int, amount: int, route: Optional[tuple[int, ...]] = None, explicit: bool = False) -> bool:
@@ -498,7 +780,7 @@ class Galaxy:
         return True
 
     def missile_inbound(self, system_id: int) -> bool:
-        return any(f.is_missile and f.target_id == system_id for f in self.fleets)
+        return any(missile.target_id == system_id for missile in self.traffic.missiles)
 
     def launch_player_nuclear(self, target_id: int) -> tuple[bool, str]:
         if not config.NUCLEAR_ENABLED:
@@ -549,7 +831,8 @@ class Galaxy:
         self._ship_count_cache = None
         return True, f"Nuclear missile launched at {target.name}."
 
-    def _launch_nuclear(self, source_id: int, target_id: int, ignore_cooldown: bool = False) -> bool:
+    def _launch_nuclear(self, source_id: int, target_id: int, ignore_cooldown: bool = False, vetted: bool = False) -> bool:
+        """vetted skips the strike assessment for a target the caller has just scored."""
         if not config.NUCLEAR_ENABLED:
             return False
         source = self.systems[source_id]
@@ -568,7 +851,7 @@ class Galaxy:
         if route is None or len(route) < 2:
             return False
         target = self.systems[target_id]
-        if not self.nuclear_target_allowed(source.owner_id, target):
+        if not vetted and not self.nuclear_target_allowed(source.owner_id, target):
             return False
         self.pending_messages.append(f"Nuclear launch: {empire.name} targeting {target.name}!")
         empire.missiles_remaining -= 1
@@ -592,46 +875,8 @@ class Galaxy:
         self._ship_count_cache = None
         return True
 
-    def nuclear_target_score(self, empire_id, target, fleet_grid=None):
-        if not self.diplomacy.hostile(empire_id, target.owner_id):
-            return None
-        radius = config.NUCLEAR_EFFECT_RADIUS
-        benefit = cost = 0.0
-        hostile = self.diplomacy.hostile
-        for node in self._nearby_systems(target.pos, radius):
-            if node.owner_id is None or node.pos.distance_to(target.pos) >= radius:
-                continue
-            value = node.ships + node.production * config.NUCLEAR_PRODUCTION_DAMAGE * config.NUCLEAR_PRODUCTION_TARGET_WEIGHT
-            if node.owner_id == empire_id:
-                cost += value
-            elif hostile(empire_id, node.owner_id):
-                benefit += value
-            else:
-                return None
-        if config.NUCLEAR_KILLS_FLEETS:
-            fleets = self.fleets if fleet_grid is None else self._nearby_fleets(target.pos, radius, fleet_grid)
-            for fleet in fleets:
-                if fleet.is_missile or fleet.wormhole_duration or fleet.position.distance_to(target.pos) >= radius:
-                    continue
-                if fleet.owner_id == empire_id:
-                    cost += fleet.ships
-                elif hostile(empire_id, fleet.owner_id):
-                    benefit += fleet.ships
-                else:
-                    return None
-        for ship in self.command.ships.values():
-            if ship.wormhole_duration or ship.position.distance_to(target.pos) > radius:
-                continue
-            if not hostile(empire_id, ship.owner_id):
-                return None
-            benefit += config.NUCLEAR_COMMAND_TARGET_VALUE + self.empires[ship.owner_id].escorts * config.NUCLEAR_ESCORT_TARGET_WEIGHT
-        cost *= config.NUCLEAR_SELF_DAMAGE_WEIGHT
-        if benefit <= cost * config.NUCLEAR_MIN_BENEFIT_RATIO or benefit <= 0.0:
-            return None
-        return benefit - cost
-
     def nuclear_target_allowed(self, empire_id, target):
-        return self.nuclear_target_score(empire_id, target) is not None
+        return strike_scores(self, empire_id, [target])[0] is not None
 
     def _apply_nuclear_strike(self, node: StarSystem, attacker: int) -> None:
         if node.owner_id is None:
@@ -687,217 +932,22 @@ class Galaxy:
         return True
 
     def shortest_path(self, source_id: int, target_id: int, temporary: bool = True) -> Optional[tuple[int, ...]]:
-        if source_id == target_id:
-            return (source_id,)
-        if source_id not in self.neighbors or target_id not in self.neighbors:
-            return None
-        temporary = temporary and self.wormholes.graph is not None
-        graph = self.travel_neighbors if temporary else self.neighbors
-        cache_key = (source_id, target_id, temporary)
-        if cache_key in self.path_cache:
-            return self.path_cache[cache_key]
-        if len(self.path_cache) >= config.PATH_CACHE_LIMIT:
-            self.path_cache.clear()
-        queue = deque([source_id])
-        previous: dict[int, Optional[int]] = {source_id: None}
-        while queue:
-            current = queue.popleft()
-            for neighbor in graph[current]:
-                if neighbor in previous:
-                    continue
-                previous[neighbor] = current
-                if neighbor == target_id:
-                    path = [target_id]
-                    cursor = target_id
-                    while previous[cursor] is not None:
-                        cursor = previous[cursor]
-                        path.append(cursor)
-                    path.reverse()
-                    result = tuple(path)
-                    self.path_cache[cache_key] = result
-                    return result
-                queue.append(neighbor)
-        self.path_cache[cache_key] = None
-        return None
-
-    def _refresh_owner_version(self) -> None:
-        snapshot = [system.owner_id for system in self.systems]
-        if snapshot != self._owner_snapshot:
-            self._owner_snapshot = snapshot
-            self._owner_version += 1
-
-    def _cached_route(self, kind, source_id, target_id, empire_id, temporary, compute):
-        token = (self._owner_version, self.wormholes.revision, self.diplomacy.version if kind else 0)
-        entry = self._route_caches[kind]
-        if token != entry[0] or len(entry[1]) > 60000:
-            entry[0] = token
-            entry[1] = {}
-        cache = entry[1]
-        key = (source_id, target_id, empire_id, temporary)
-        if key in cache:
-            return cache[key]
-        result = cache[key] = compute()
-        return result
-
-    def _passable_for(self, empire_id: int):
-        if self._passable_version != self._owner_version:
-            self._passable_cache = {}
-            self._passable_version = self._owner_version
-        passable = self._passable_cache.get(empire_id)
-        if passable is None:
-            passable = self._passable_cache[empire_id] = [system.owner_id is None or system.owner_id == empire_id for system in self.systems]
-        return passable
+        return self.routes.shortest(source_id, target_id, temporary)
 
     def _safe_route(self, source_id: int, target_id: int, empire_id: int, temporary: bool = True) -> Optional[tuple[int, ...]]:
-        return self._cached_route(0, source_id, target_id, empire_id, temporary, lambda: self._safe_route_search(source_id, target_id, empire_id, temporary))
-
-    def _safe_route_search(self, source_id: int, target_id: int, empire_id: int, temporary: bool) -> Optional[tuple[int, ...]]:
-        if source_id == target_id:
-            return (source_id,)
-        if source_id not in self.neighbors or target_id not in self.neighbors:
-            return None
-        graph = self.travel_neighbors if temporary else self.neighbors
-        passable = self._passable_for(empire_id)
-        queue = deque([source_id])
-        previous: dict[int, Optional[int]] = {source_id: None}
-        visited: set[int] = {source_id}
-        while queue:
-            current = queue.popleft()
-            for neighbor in graph[current]:
-                if neighbor in visited:
-                    continue
-                if neighbor != target_id and not passable[neighbor]:
-                    continue
-                visited.add(neighbor)
-                previous[neighbor] = current
-                if neighbor == target_id:
-                    path = [target_id]
-                    cursor = target_id
-                    while previous[cursor] is not None:
-                        cursor = previous[cursor]
-                        path.append(cursor)
-                    path.reverse()
-                    return tuple(path)
-                queue.append(neighbor)
-        return None
+        return self.routes.safe(source_id, target_id, empire_id, temporary)
 
     def diplomatic_route(self, source_id, target_id, empire_id, temporary=True):
-        return self._cached_route(1, source_id, target_id, empire_id, temporary, lambda: self._diplomatic_route_search(source_id, target_id, empire_id, temporary))
-
-    def _diplomatic_route_search(self, source_id, target_id, empire_id, temporary):
-        from collections import deque
-        if source_id == target_id:
-            return (source_id,)
-        graph = self.travel_neighbors if temporary else self.neighbors
-        direct = self.shortest_path(source_id, target_id, temporary=temporary)
-        if direct is not None and self.diplomacy.route_allowed(empire_id, direct):
-            return direct
-        if self.systems[target_id].owner_id not in (None, empire_id) and not self.diplomacy.hostile(empire_id, self.systems[target_id].owner_id):
-            return None
-        previous = {source_id: None}
-        queue = deque([source_id])
-        while queue:
-            current = queue.popleft()
-            for neighbor in graph.get(current, ()):
-                if neighbor in previous:
-                    continue
-                owner = self.systems[neighbor].owner_id
-                if owner not in (None, empire_id) and not self.diplomacy.hostile(empire_id, owner):
-                    continue
-                previous[neighbor] = current
-                if neighbor == target_id:
-                    path = [neighbor]
-                    while previous[path[-1]] is not None:
-                        path.append(previous[path[-1]])
-                    return tuple(reversed(path))
-                queue.append(neighbor)
-        return None
+        return self.routes.diplomatic(source_id, target_id, empire_id, temporary)
 
     def nearest_diplomatic_sources(self, target_id, empire_id, sources, limit, temporary=True):
-        graph = self.travel_neighbors if temporary else self.neighbors
-        owner = self.systems[target_id].owner_id
-        if limit <= 0 or owner not in (None, empire_id) and not self.diplomacy.hostile(empire_id, owner):
-            return []
-        allowed = self.diplomacy.allowed_row(empire_id)
-        remaining = set(sources)
-        remaining.discard(target_id)
-        if not remaining:
-            return []
-        visited = {target_id}
-        frontier = [target_id]
-        result = []
-        while frontier:
-            next_frontier = []
-            found = []
-            for current in frontier:
-                for neighbor in graph[current]:
-                    if neighbor in visited or self.systems[neighbor].owner_id not in allowed:
-                        continue
-                    visited.add(neighbor)
-                    next_frontier.append(neighbor)
-                    if neighbor in remaining:
-                        found.append(neighbor)
-            result.extend(sorted(found))
-            if len(result) >= limit:
-                break
-            remaining.difference_update(found)
-            if not remaining:
-                break
-            frontier = next_frontier
-        return result[:limit]
+        return self.routes.nearest_sources(target_id, empire_id, sources, limit, temporary)
 
     def retreat_route(self, source_id, target_id, empire_id, temporary=True):
-        graph = self.travel_neighbors if temporary else self.neighbors
-        route = self.diplomatic_route(source_id, target_id, empire_id, temporary=temporary)
-        if route is not None and (len(route) > 1 or self.systems[source_id].owner_id == empire_id or self.diplomacy.can_target(empire_id, self.systems[source_id].owner_id)):
-            return route
-        if self.systems[source_id].owner_id == empire_id:
-            return (source_id,)
-        from collections import deque
-        previous = {source_id: None}
-        queue = deque([source_id])
-        fallback = None
-        while queue:
-            current = queue.popleft()
-            owner = self.systems[current].owner_id
-            if owner == empire_id:
-                path = [current]
-                while previous[path[-1]] is not None:
-                    path.append(previous[path[-1]])
-                return tuple(reversed(path))
-            if fallback is None and self.diplomacy.can_target(empire_id, owner):
-                fallback = current
-            for neighbor in graph.get(current, ()):
-                if neighbor in previous:
-                    continue
-                owner = self.systems[neighbor].owner_id
-                if owner not in (None, empire_id) and not self.diplomacy.hostile(empire_id, owner):
-                    continue
-                previous[neighbor] = current
-                queue.append(neighbor)
-        if fallback is not None:
-            path = [fallback]
-            while previous[path[-1]] is not None:
-                path.append(previous[path[-1]])
-            return tuple(reversed(path))
-        return None
+        return self.routes.retreat(source_id, target_id, empire_id, temporary)
 
     def reachable_system_ids(self, source_id: int) -> set[int]:
-        if source_id not in self.neighbors:
-            return set()
-        graph = self.travel_neighbors
-        reachable: set[int] = set()
-        visited: set[int] = {source_id}
-        queue = deque([source_id])
-        while queue:
-            current = queue.popleft()
-            for neighbor in graph[current]:
-                if neighbor in visited:
-                    continue
-                visited.add(neighbor)
-                reachable.add(neighbor)
-                queue.append(neighbor)
-        return reachable
+        return self.routes.reachable(source_id)
 
     def launch_fleet(self, source_id: int, target_id: int, send_percent: int, explicit: bool = False) -> bool:
         if not (0 <= source_id < len(self.systems) and 0 <= target_id < len(self.systems)):
@@ -917,41 +967,26 @@ class Galaxy:
             return
         self._casualty_accum[empire_id] = self._casualty_accum.get(empire_id, 0.0) + ships
 
-    def _snapshot_forces(self) -> tuple[dict[int, float], dict[int, float]]:
-        system_counts: dict[int, float] = {}
-        for system in self.systems:
-            if system.owner_id is not None:
-                system_counts[system.owner_id] = system_counts.get(system.owner_id, 0.0) + system.ships
-        fleet_counts: dict[int, float] = {}
-        for fleet in self.fleets:
-            fleet_counts[fleet.owner_id] = fleet_counts.get(fleet.owner_id, 0.0) + fleet.ships
-        return system_counts, fleet_counts
-
-    def _resolve_casualties(self, before: tuple[dict[int, float], dict[int, float]]) -> None:
-        system_before, fleet_before = before
-        system_after, fleet_after = self._snapshot_forces()
-        for empire in self.empires:
-            prior = system_before.get(empire.id, 0.0) + fleet_before.get(empire.id, 0.0)
-            after = system_after.get(empire.id, 0.0) + fleet_after.get(empire.id, 0.0)
-            lost = prior - after
-            if lost > 0.0:
-                self._record_casualties(empire.id, lost)
+    def _resolve_casualties(self, before: Headcount, after: Headcount) -> None:
+        losses = before.forces() - after.forces()
+        for empire_id in np.flatnonzero(losses > 0.0).tolist():
+            self._record_casualties(empire_id, float(losses[empire_id]))
 
     def _resolve_captures(self) -> None:
-        for system in self.systems:
-            previous = self._prev_owners.get(system.id, system.owner_id)
-            if system.owner_id is None or system.owner_id == previous:
-                continue
-            self.command.on_system_captured(system, previous)
-            empire = self.empires[system.owner_id]
-            empire.happiness = min(config.HAPPINESS_MAX, empire.happiness + config.EXPANSION_INSTABILITY)
-            self._claim_depots(system, system.owner_id, manual=system.id in self._manual_depot_captures)
+        owners = [system.owner_id for system in self.systems]
+        if owners != self._prev_owners:
+            for system, previous in zip(self.systems, self._prev_owners):
+                if system.owner_id is None or system.owner_id == previous:
+                    continue
+                self.command.on_system_captured(system, previous)
+                empire = self.empires[system.owner_id]
+                empire.happiness = min(config.HAPPINESS_MAX, empire.happiness + config.EXPANSION_INSTABILITY)
+                self._claim_depots(system, system.owner_id, manual=system.id in self._manual_depot_captures)
+            self._prev_owners = owners
         self._manual_depot_captures.clear()
-        self._prev_owners = {system.id: system.owner_id for system in self.systems}
 
     def route_exists(self, route):
-        graph = self.travel_neighbors
-        return all(b in graph.get(a, ()) for a, b in zip(route, route[1:]))
+        return self.routes.exists(route)
 
     def repair_wormhole_routes(self, closed):
         for fleet in self.fleets:
@@ -995,6 +1030,11 @@ class Galaxy:
         fleet.blocked_since = None
         return route
 
+    def _measure_leg(self, start_id: int, end_id: int) -> tuple:
+        start, end = self.systems[start_id], self.systems[end_id]
+        leg = self._legs[start_id][end_id] = (end, start.pos, end.pos, max(1.0, start.pos.distance_to(end.pos)))
+        return leg
+
     def _update_fleets(self, dt: float) -> None:
         arrived: list[Fleet] = []
         detonations: list[Fleet] = []
@@ -1002,9 +1042,31 @@ class Galaxy:
         active_wormholes = self.wormholes.active
         temporary_enabled = self.wormholes.settings is not None or bool(self.wormholes.active)
         graph = self.travel_neighbors
+        minimum_ships = config.COMBAT_MIN_SHIPS
+        fleet_travel = config.FLEET_SPEED * dt
+        missile_travel = config.FLEET_SPEED * config.NUCLEAR_MISSILE_SPEED_MULT * dt
+        legs = self._legs
+        hostile = self.diplomacy.hostile
         for fleet in self.fleets:
-            if not fleet.is_missile and fleet.ships <= config.COMBAT_MIN_SHIPS:
+            if not fleet.is_missile and fleet.ships <= minimum_ships:
                 continue
+            route = fleet.route
+            route_index = fleet.route_index
+            progress = fleet.segment_progress
+            if not fleet.wormhole_duration and route_index < len(route):
+                start_id = route[route_index - 1]
+                end_id = route[route_index]
+                if progress > 0.0 or (not temporary_enabled and start_id != end_id):
+                    end, start_pos, end_pos, length = legs[start_id].get(end_id) or self._measure_leg(start_id, end_id)
+                    owner = end.owner_id
+                    progress += (missile_travel if fleet.is_missile else fleet_travel) / length
+                    if progress < 1.0 and (owner is None or owner == fleet.owner_id or fleet.is_missile or hostile(fleet.owner_id, owner)):
+                        fleet.blocked_since = None
+                        fleet.wormhole_retry_at = 0.0
+                        fleet.segment_progress = progress
+                        fleet.position = start_pos.lerp(end_pos, progress)
+                        surviving_fleets.append(fleet)
+                        continue
             speed = config.FLEET_SPEED
             if fleet.is_missile:
                 speed *= config.NUCLEAR_MISSILE_SPEED_MULT
@@ -1179,20 +1241,6 @@ class Galaxy:
             lead.ships = total
         self.fleets = merged
 
-    def _build_fleet_grid(self) -> dict[tuple[int, int], list[Fleet]]:
-        cell_size = self.grid_cell_size
-        fleet_grid: dict[tuple[int, int], list[Fleet]] = {}
-        for fleet in self.fleets:
-            if fleet.wormhole_duration:
-                continue
-            key = (int(fleet.position.x // cell_size), int(fleet.position.y // cell_size))
-            bucket = fleet_grid.get(key)
-            if bucket is None:
-                fleet_grid[key] = [fleet]
-            else:
-                bucket.append(fleet)
-        return fleet_grid
-
     @staticmethod
     def _grid_buckets(grid, col_min, col_max, row_min, row_max):
         area = (col_max - col_min + 1) * (row_max - row_min + 1)
@@ -1206,32 +1254,6 @@ class Galaxy:
                     bucket = grid.get((col, row))
                     if bucket:
                         yield bucket
-
-    def _nearby_fleets(
-        self,
-        pos: pygame.Vector2,
-        radius: float,
-        fleet_grid: dict[tuple[int, int], list[Fleet]],
-        allowed_owners=None,
-    ) -> list[Fleet]:
-        cell_size = self.grid_cell_size
-        col_min = int((pos.x - radius) // cell_size)
-        col_max = int((pos.x + radius) // cell_size)
-        row_min = int((pos.y - radius) // cell_size)
-        row_max = int((pos.y + radius) // cell_size)
-        result: list[Fleet] = []
-        sqrt = math.sqrt
-        px = pos.x
-        py = pos.y
-        for bucket in self._grid_buckets(fleet_grid, col_min, col_max, row_min, row_max):
-            for fleet in bucket:
-                if allowed_owners is None or fleet.owner_id in allowed_owners:
-                    fp = fleet.position
-                    dx = fp.x - px
-                    dy = fp.y - py
-                    if sqrt(dx * dx + dy * dy) <= radius:
-                        result.append(fleet)
-        return result
 
     def _emit_combat_stream_shots(
         self,
@@ -1287,81 +1309,31 @@ class Galaxy:
         fire_at_target(shooter, target, *args)
         self.diplomacy.military_loss(shooter.owner_id, target.owner_id, before - target.ships)
 
-    def _combat_candidate_ids(self):
-        systems = self.systems
-        if np is None or len(systems) < 64:
-            return None
-        arrays = self._combat_arrays
-        if arrays is None:
-            sources = []
-            targets = []
-            distances = []
-            always = np.zeros(len(systems), dtype=bool)
-            for system in systems:
-                self._nearby_static_combat(system, 0.0)
-                candidates = self._static_combat_nearby.get(system.id)
-                if candidates is None:
-                    always[system.id] = True
-                    continue
-                for other, distance in candidates:
-                    sources.append(system.id)
-                    targets.append(other.id)
-                    distances.append(distance)
-            arrays = self._combat_arrays = (
-                np.array(sources, dtype=np.int64),
-                np.array(targets, dtype=np.int64),
-                np.array(distances, dtype=np.float64),
-                always,
-            )
-        sources, targets, distances, always = arrays
-        empire_count = len(self.empires)
-        key = (self.diplomacy.version, empire_count)
-        if self._hostile_matrix_key != key:
-            matrix = np.zeros((empire_count + 1, empire_count + 1), dtype=bool)
-            if config.DIPLOMACY_DEFAULT_RELATION < 0.0:
-                matrix[:empire_count, :empire_count] = True
-                np.fill_diagonal(matrix, False)
-            for (first, second), value in self.diplomacy.values.items():
-                if 0 <= first < empire_count and 0 <= second < empire_count and first != second:
-                    matrix[first, second] = matrix[second, first] = value < 0.0
-            self._hostile_matrix = matrix
-            self._hostile_matrix_key = key
-        owners = np.array([-1 if system.owner_id is None else system.owner_id for system in systems], dtype=np.int64)
-        ships = np.array([system.ships for system in systems], dtype=np.float64)
-        minimum = config.COMBAT_MIN_SHIPS
-        ranges = config.GUN_RANGE_BASE * np.maximum(ships, 1.0) ** config.GUN_RANGE_EXPONENT * (1.0 + 1e-9)
-        shooter = (owners >= 0) & (ships > minimum)
-        valid = shooter[sources] & (ships[targets] > minimum) & (distances <= ranges[sources])
-        valid &= self._hostile_matrix[owners[sources], owners[targets]]
-        flags = always | (ranges > config.COMBAT_STATIC_CACHE_RADIUS)
-        flags[sources[valid]] = True
-        flags &= shooter
-        return np.flatnonzero(flags).tolist()
-
     def _update_standoff_combat(self, dt: float, visual_dt: float):
         shot_allowance = max(0, config.MAX_VISIBLE_SHOTS - len(self.combat_shots))
         self._active_shot_streams.clear()
-        hostile_owners = _HostileRows(self.diplomacy)
-        slice_counter = 0
-        candidate_ids = self._combat_candidate_ids()
+        systems = self.systems
+        empires = self.empires
+        minimum_ships = config.COMBAT_MIN_SHIPS
+        volleys, engaged_fleets = self.engagements.find()
         yield
-        systems_to_scan = self.systems if candidate_ids is None else [self.systems[i] for i in candidate_ids]
-        for system in systems_to_scan:
-            slice_counter += 1
-            if slice_counter & 31 == 0:
+        fired = 0
+        for system_id, target_ids in volleys.items():
+            fired += len(target_ids)
+            if fired > 32:
+                fired = 0
                 yield
-            if system.owner_id is None or system.ships <= config.COMBAT_MIN_SHIPS:
+            system = systems[system_id]
+            if system.ships <= minimum_ships:
                 continue
             shooter_range = gun_range(system)
-            shooter_color = self.empires[system.owner_id].color
-            opponents = hostile_owners[system.owner_id]
-            if not opponents:
-                continue
-            for other in self._nearby_static_combat(system, shooter_range, opponents):
-                if other.ships <= config.COMBAT_MIN_SHIPS:
+            shooter_color = empires[system.owner_id].color
+            for target_id in target_ids:
+                other = systems[target_id]
+                if other.ships <= minimum_ships or other.pos.distance_to(system.pos) > shooter_range:
                     continue
                 self._diplomatic_fire(system, other, system.pos, other.pos, dt, config.SYSTEM_VS_SYSTEM_PER_SHIP, self.rng, True)
-                emitted = self._emit_combat_stream_shots(
+                shot_allowance -= self._emit_combat_stream_shots(
                     ("system", system.id, other.id),
                     system.pos,
                     other.pos,
@@ -1371,72 +1343,45 @@ class Galaxy:
                     visual_dt,
                     shot_allowance,
                 )
-                shot_allowance -= emitted
                 self.active_combat[other.id] = self.active_combat.get(other.id, 0.0) + config.SYSTEM_VS_SYSTEM_PER_SHIP
-        fleet_grid = self._build_fleet_grid()
         seen_pairs: set[tuple[int, int]] = set()
-        owner_ranges = {}
-        combat_grids = {}
-        for system in self.systems:
-            if system.owner_id is not None and system.ships > config.COMBAT_MIN_SHIPS:
-                reach = gun_range(system)
-                owner_ranges[system.owner_id] = max(owner_ranges.get(system.owner_id, 0.0), reach)
-        for fleet in self.fleets:
-            slice_counter += 1
-            if slice_counter & 31 == 0:
+        for fleet, nearby_systems, nearby_fleets in engaged_fleets:
+            fired += len(nearby_systems) + len(nearby_fleets)
+            if fired > 32:
+                fired = 0
                 yield
-            if fleet.is_missile or fleet.wormhole_duration:
-                continue
-            if fleet.owner_id is None or fleet.ships <= config.COMBAT_MIN_SHIPS:
+            if fleet.ships <= minimum_ships:
                 continue
             shooter_range = gun_range(fleet)
-            shooter_color = self.empires[fleet.owner_id].color
-            opponents = hostile_owners[fleet.owner_id]
-            if not opponents:
-                continue
-            grid_key = (fleet.owner_id, opponents)
-            grids = combat_grids.get(grid_key)
-            if grids is None:
-                system_grid = {}
-                for key, bucket in self.spatial_grid.items():
-                    eligible = [sid for sid in bucket if self.systems[sid].owner_id in opponents]
-                    if eligible:
-                        system_grid[key] = eligible
-                enemy_fleet_grid = {}
-                for key, bucket in fleet_grid.items():
-                    eligible = [other for other in bucket if other.owner_id in opponents]
-                    if eligible:
-                        enemy_fleet_grid[key] = eligible
-                reach = max((owner_ranges.get(owner, 0.0) for owner in opponents), default=0.0)
-                grids = combat_grids[grid_key] = (system_grid, enemy_fleet_grid, reach)
-            system_grid, enemy_fleet_grid, longest_system_range = grids
-            fleet_position = fleet.position
-            for system in self._nearby_systems(fleet_position, longest_system_range, grid=system_grid):
-                if system.ships <= config.COMBAT_MIN_SHIPS or fleet.ships <= config.COMBAT_MIN_SHIPS:
+            shooter_color = empires[fleet.owner_id].color
+            position = fleet.position
+            for system_id in nearby_systems:
+                system = systems[system_id]
+                if system.ships <= minimum_ships or fleet.ships <= minimum_ships:
                     continue
-                if fleet_position.distance_to(system.pos) > gun_range(system):
+                if position.distance_to(system.pos) > gun_range(system):
                     continue
-                self._diplomatic_fire(system, fleet, system.pos, fleet_position, dt, config.SYSTEM_VS_SYSTEM_PER_SHIP, self.rng, True)
-                emitted = self._emit_combat_stream_shots(
+                self._diplomatic_fire(system, fleet, system.pos, position, dt, config.SYSTEM_VS_SYSTEM_PER_SHIP, self.rng, True)
+                shot_allowance -= self._emit_combat_stream_shots(
                     ("system-fleet", system.id, fleet.id),
                     system.pos,
-                    fleet_position,
-                    self.empires[system.owner_id].color,
+                    position,
+                    empires[system.owner_id].color,
                     config.DEFENDER_SHOTS_PER_SECOND,
                     dt,
                     visual_dt,
                     shot_allowance,
                 )
-                shot_allowance -= emitted
-            if fleet.ships <= config.COMBAT_MIN_SHIPS:
+            if fleet.ships <= minimum_ships:
                 continue
-            for system in self._nearby_systems(fleet.position, shooter_range, grid=system_grid):
-                if system.ships <= config.COMBAT_MIN_SHIPS:
+            for system_id in nearby_systems:
+                system = systems[system_id]
+                if system.ships <= minimum_ships or position.distance_to(system.pos) > shooter_range:
                     continue
-                self._diplomatic_fire(fleet, system, fleet.position, system.pos, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
-                emitted = self._emit_combat_stream_shots(
+                self._diplomatic_fire(fleet, system, position, system.pos, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
+                shot_allowance -= self._emit_combat_stream_shots(
                     ("fleet-system", fleet.id, system.id),
-                    fleet.position,
+                    position,
                     system.pos,
                     shooter_color,
                     config.ATTACKER_SHOTS_PER_SECOND,
@@ -1444,21 +1389,18 @@ class Galaxy:
                     visual_dt,
                     shot_allowance,
                 )
-                shot_allowance -= emitted
                 self.active_combat[system.id] = self.active_combat.get(system.id, 0.0) + config.FLEET_VS_FLEET_PER_SHIP * config.DEFENDER_BONUS
-            for other in self._nearby_fleets(fleet.position, shooter_range, enemy_fleet_grid):
-                if other.is_missile:
-                    continue
-                if other.ships <= config.COMBAT_MIN_SHIPS:
+            for other in nearby_fleets:
+                if other.ships <= minimum_ships or position.distance_to(other.position) > shooter_range:
                     continue
                 pair = (fleet.id, other.id) if fleet.id < other.id else (other.id, fleet.id)
                 if pair in seen_pairs:
                     continue
                 seen_pairs.add(pair)
-                self._diplomatic_fire(fleet, other, fleet.position, other.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
-                emitted = self._emit_combat_stream_shots(
+                self._diplomatic_fire(fleet, other, position, other.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
+                shot_allowance -= self._emit_combat_stream_shots(
                     ("fleet-fleet", fleet.id, other.id),
-                    fleet.position,
+                    position,
                     other.position,
                     shooter_color,
                     config.ATTACKER_SHOTS_PER_SECOND,
@@ -1466,21 +1408,18 @@ class Galaxy:
                     visual_dt,
                     shot_allowance,
                 )
-                shot_allowance -= emitted
-                if other.position.distance_to(fleet.position) <= gun_range(other):
-                    other_color = self.empires[other.owner_id].color
-                    self._diplomatic_fire(other, fleet, other.position, fleet.position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
-                    emitted = self._emit_combat_stream_shots(
+                if other.position.distance_to(position) <= gun_range(other):
+                    self._diplomatic_fire(other, fleet, other.position, position, dt, config.FLEET_VS_FLEET_PER_SHIP, self.rng)
+                    shot_allowance -= self._emit_combat_stream_shots(
                         ("fleet-fleet", other.id, fleet.id),
                         other.position,
-                        fleet.position,
-                        other_color,
+                        position,
+                        empires[other.owner_id].color,
                         config.ATTACKER_SHOTS_PER_SECOND,
                         dt,
                         visual_dt,
                         shot_allowance,
                     )
-                    shot_allowance -= emitted
         for stream_key in tuple(self._shot_stream_elapsed):
             if stream_key not in self._active_shot_streams:
                 del self._shot_stream_elapsed[stream_key]
@@ -1490,13 +1429,8 @@ class Galaxy:
 
     def _update_happiness(self, dt: float) -> None:
         decay = math.exp(-dt / config.CASUALTY_WINDOW)
-        for empire in self.empires:
-            if not empire.alive:
-                continue
+        for empire in self.living:
             self._casualty_accum[empire.id] = self._casualty_accum.get(empire.id, 0.0) * decay
-        for empire in self.empires:
-            if not empire.alive:
-                continue
             fleet_size = self.empire_ship_count(empire.id)
             if fleet_size < 1.0:
                 continue
@@ -1524,9 +1458,7 @@ class Galaxy:
         self.recent_defections = {key: entry for key, entry in self.recent_defections.items()
                                   if self.sim_time - entry[1] < config.PERSONALITY_DEFECTION_MEMORY
                                   and self.empires[key[0]].alive and self.systems[key[1]].owner_id == entry[0]}
-        for empire in list(self.empires):
-            if not empire.alive:
-                continue
+        for empire in list(self.living):
             if empire.happiness >= config.HAPPINESS_REBELLION_THRESHOLD:
                 continue
             self._check_empire_unrest(empire)
@@ -1550,7 +1482,7 @@ class Galaxy:
         if not candidates:
             return
         spark = self.rng.choice(candidates)
-        rebel_empires = [e for e in self.empires if e.is_rebel and e.alive]
+        rebel_empires = [e for e in self.living if e.is_rebel]
         can_rebel = len(rebel_empires) < config.MAX_REBEL_EMPIRES
         neighbours = [
             self.systems[nid]
@@ -1583,59 +1515,13 @@ class Galaxy:
         elif new_owner == config.PLAYER_ID:
             self.pending_messages.append(f"{system.name} has joined your empire, abandoning the {empire.name}.")
 
-    @staticmethod
-    def _color_to_lab(color: tuple[int, int, int]) -> tuple[float, float, float]:
-        channels = []
-        for value in color:
-            channel = value / 255.0
-            channels.append(
-                ((channel + 0.055) / 1.055) ** 2.4
-                if channel > 0.04045
-                else channel / 12.92
-            )
-        red, green, blue = channels
-        x = (red * 0.4124564 + green * 0.3575761 + blue * 0.1804375) / 0.95047
-        y = red * 0.2126729 + green * 0.7151522 + blue * 0.0721750
-        z = (red * 0.0193339 + green * 0.1191920 + blue * 0.9503041) / 1.08883
-
-        def transform(value: float) -> float:
-            return value ** (1.0 / 3.0) if value > 0.0088564517 else 7.787037 * value + 16.0 / 116.0
-
-        fx, fy, fz = transform(x), transform(y), transform(z)
-        return 116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)
-
-    def _color_distance(self, first: tuple[int, int, int], second: tuple[int, int, int]) -> float:
-        return math.dist(self._color_to_lab(first), self._color_to_lab(second))
-
     def _pick_rebel_color(self) -> tuple[int, int, int]:
         active_ids = {system.owner_id for system in self.systems if system.owner_id is not None}
         active_ids.update(fleet.owner_id for fleet in self.fleets)
         active_ids.update(self.command.ships)
         taken = [empire.color for empire in self.empires if empire.id in active_ids]
         taken.append(config.NEUTRAL_COLOR)
-        taken_lab = [self._color_to_lab(color) for color in taken]
-
-        candidates = list(config.REBEL_COLORS)
-        hue_offset = self.visual_rng.uniform(0.0, 5.0)
-        saturation_levels = (0.72, 0.86, 1.0)
-        brightness_levels = (0.58, 0.72, 0.86, 1.0)
-        for hue_step in range(72):
-            hue = ((hue_step * 5.0 + hue_offset) % 360.0) / 360.0
-            for saturation in saturation_levels:
-                for brightness in brightness_levels:
-                    red, green, blue = colorsys.hsv_to_rgb(hue, saturation, brightness)
-                    candidates.append((round(red * 255), round(green * 255), round(blue * 255)))
-
-        best_color = candidates[0]
-        best_distance = -1.0
-        for color in candidates:
-            color_lab = self._color_to_lab(color)
-            distance = min(math.dist(color_lab, reference_lab) for reference_lab in taken_lab)
-            if distance > best_distance:
-                best_color = color
-                best_distance = distance
-
-        return best_color
+        return most_distinct([*config.REBEL_COLORS, *palette(self.visual_rng.uniform(0.0, 5.0))], taken)
 
     def _spark_revolt(self, empire: Empire, spark: StarSystem, candidates: list[StarSystem]) -> None:
         capital_id = self.command.capital(empire.id)
@@ -1678,7 +1564,7 @@ class Galaxy:
         if not defector_list:
             return
 
-        rebel_empires = [e for e in self.empires if e.is_rebel and e.alive]
+        rebel_empires = [e for e in self.living if e.is_rebel]
         if len(rebel_empires) >= config.MAX_REBEL_EMPIRES:
             nearest_rebel = None
             min_distance = float('inf')
@@ -1721,6 +1607,7 @@ class Galaxy:
         )
         self.next_empire_id += 1
         self.empires.append(rebel)
+        self.living.append(rebel)
         self.diplomacy.add_rebel(rebel.id, empire.id)
         self.diplomacy.defection(rebel.id, empire.id, defector_list)
 
@@ -1737,43 +1624,42 @@ class Galaxy:
             )
 
     def _update_empire_status(self, achievement_step=False, achievement_final=True) -> None:
-        owners: set[int] = set()
         tracker = self.achievements if achievement_step else None
-        systems = self.systems
-        fleets = self.fleets
         if tracker is not None and tracker.track_military:
-            player = tracker.player
-            ships = self.empires[player].escorts
-            threshold = config.ACHIEVEMENT_LOW_SHIPS
-            systems = iter(systems)
-            fleets = iter(fleets)
-            if ships <= threshold:
-                for system in systems:
-                    owner = system.owner_id
-                    if owner is not None:
-                        owners.add(owner)
-                        if owner == player:
-                            ships += system.ships
-                            if ships > threshold:
-                                break
-            if ships <= threshold:
-                for fleet in fleets:
-                    owners.add(fleet.owner_id)
-                    if fleet.owner_id == player and not fleet.is_missile:
-                        ships += fleet.ships
-                        if ships > threshold:
-                            break
-            tracker.observe_military(ships)
-        for system in systems:
-            if system.owner_id is not None:
-                owners.add(system.owner_id)
-        for fleet in fleets:
-            owners.add(fleet.owner_id)
+            tracker.observe_military(self._ships_up_to(tracker.player, config.ACHIEVEMENT_LOW_SHIPS))
+        owners = {system.owner_id for system in self.systems}
+        owners.update([fleet.owner_id for fleet in self.fleets])
         owners.update(self.command.ships)
-        for empire in self.empires:
-            empire.alive = empire.id in owners
+        owners.discard(None)
+        if owners != {empire.id for empire in self.living}:
+            for empire in self.empires:
+                empire.alive = empire.id in owners
+            self.living = [empire for empire in self.empires if empire.alive]
+            self._empires_fell = True
         if tracker is not None and achievement_final:
             tracker.finish_step(owners)
+
+    def _ships_up_to(self, empire_id: int, threshold: float) -> float:
+        """An empire's warships, counting no further once the threshold is passed."""
+        ships = self.empires[empire_id].escorts
+        for system in self.systems:
+            if ships > threshold:
+                return ships
+            if system.owner_id == empire_id:
+                ships += system.ships
+        for fleet in self.fleets:
+            if ships > threshold:
+                return ships
+            if fleet.owner_id == empire_id and not fleet.is_missile:
+                ships += fleet.ships
+        return ships
+
+    def _forget_fallen(self) -> None:
+        self._empires_fell = False
+        living = {empire.id for empire in self.living}
+        self._casualty_accum = {owner: value for owner, value in self._casualty_accum.items() if owner in living}
+        self.colonization_origin = {owner: value for owner, value in self.colonization_origin.items() if owner in living}
+        self.diplomacy.forget_fallen()
 
     def system_at(self, position: tuple[int, int], radius: float = 18) -> Optional[StarSystem]:
         point = pygame.Vector2(position)
@@ -1794,33 +1680,27 @@ class Galaxy:
     def is_neighbor(self, first_id: int, second_id: int) -> bool:
         return second_id in self.neighbors[first_id]
 
-    def ownership_groups(self):
-        groups = {}
-        for system in self.systems:
-            if system.owner_id is not None:
-                groups.setdefault(system.owner_id, []).append(system)
-        return groups
+    def system_counts(self) -> dict[int, int]:
+        """Systems held by each empire that holds any."""
+        counts = Counter([system.owner_id for system in self.systems])
+        del counts[None]
+        return counts
 
     def owned_systems(self, empire_id: int) -> list[StarSystem]:
-        if self._ai_owned is not None:
-            return list(self._ai_owned.get(empire_id, ()))
+        if self.settled:
+            return list(self.territory.of(empire_id).systems)
         return [system for system in self.systems if system.owner_id == empire_id]
 
     def empire_system_count(self, empire_id: int) -> int:
-        if self._ai_owned is not None:
-            return len(self._ai_owned.get(empire_id, ()))
-        return sum(1 for system in self.systems if system.owner_id == empire_id)
+        if self.settled:
+            return self.territory.count(empire_id)
+        return [system.owner_id for system in self.systems].count(empire_id)
 
     def empire_ship_count(self, empire_id: int) -> float:
-        if self._ship_count_cache is None:
-            counts: dict[int, float] = {}
-            for system in self.systems:
-                if system.owner_id is not None:
-                    counts[system.owner_id] = counts.get(system.owner_id, 0.0) + system.ships
-            for fleet in self.fleets:
-                counts[fleet.owner_id] = counts.get(fleet.owner_id, 0.0) + fleet.ships
-            self._ship_count_cache = counts
-        return self._ship_count_cache.get(empire_id, 0.0)
+        counts = self._ship_count_cache
+        if counts is None:
+            counts = self._ship_count_cache = Headcount(self).totals()
+        return counts[empire_id] if empire_id < len(counts) else 0.0
 
     def empire_strength(self, empire_id: int) -> float:
         planets = self.empire_system_count(empire_id)
@@ -1830,13 +1710,10 @@ class Galaxy:
         return (ships+1) * planets
 
     def living_empires(self) -> list[Empire]:
-        return [empire for empire in self.empires if empire.alive]
+        return list(self.living)
 
     def winner(self) -> Optional[Empire]:
-        living = self.living_empires()
-        if len(living) == 1:
-            return living[0]
-        return None
+        return self.living[0] if len(self.living) == 1 else None
 
     def player_defeated(self) -> bool:
         return not self.empires[config.PLAYER_ID].alive
@@ -1866,8 +1743,6 @@ class Galaxy:
 
     def _build_spatial_grid(self) -> None:
         self.spatial_grid.clear()
-        self._static_combat_nearby.clear()
-        self._combat_arrays = None
         cell_size = self.grid_cell_size
         for system in self.systems:
             key = (int(system.pos.x // cell_size), int(system.pos.y // cell_size))
@@ -1875,20 +1750,7 @@ class Galaxy:
                 self.spatial_grid[key] = []
             self.spatial_grid[key].append(system.id)
 
-    def _nearby_static_combat(self, system, radius, allowed_owners=None):
-        cache_radius = config.COMBAT_STATIC_CACHE_RADIUS
-        if radius > cache_radius:
-            return self._nearby_systems(system.pos, radius, allowed_owners)
-        if system.id not in self._static_combat_nearby:
-            nearby = self._nearby_systems(system.pos, cache_radius)
-            self._static_combat_nearby[system.id] = ([(other, other.pos.distance_to(system.pos)) for other in nearby]
-                if len(nearby) <= config.COMBAT_STATIC_CACHE_MAX_NEIGHBORS else None)
-        candidates = self._static_combat_nearby[system.id]
-        if candidates is None:
-            return self._nearby_systems(system.pos, radius, allowed_owners)
-        return [other for other, distance in candidates if distance <= radius and (allowed_owners is None or other.owner_id in allowed_owners)]
-
-    def _nearby_systems(self, pos: pygame.Vector2, radius: float, allowed_owners=None, grid=None) -> list[StarSystem]:
+    def _nearby_systems(self, pos: pygame.Vector2, radius: float, allowed_owners=None) -> list[StarSystem]:
         cell_size = self.grid_cell_size
         col_min = int((pos.x - radius) // cell_size)
         col_max = int((pos.x + radius) // cell_size)
@@ -1899,9 +1761,7 @@ class Galaxy:
         sqrt = math.sqrt
         px = pos.x
         py = pos.y
-        if grid is None:
-            grid = self.spatial_grid
-        for bucket in self._grid_buckets(grid, col_min, col_max, row_min, row_max):
+        for bucket in self._grid_buckets(self.spatial_grid, col_min, col_max, row_min, row_max):
             for sid in bucket:
                 system = systems[sid]
                 if allowed_owners is None or system.owner_id in allowed_owners:
